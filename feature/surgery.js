@@ -496,7 +496,254 @@ function cureMalady(p) {
     ...record,
     cured: true,
     curedAt: Date.now(),
-    curedBy: p.userId
+    const MALADY_NOTIFICATION_CHANNEL = "1411995708403486780";
+const MALADY_IMMUNITY = 2 * 60 * 60 * 1000;
+const PUNCHING_COOLDOWN = 5000;
+
+const maladyMessageTimes = new Map();
+const maladyWarningTimes = new Map();
+
+const ADMIN_MALADIES = [
+  "Grumbleteeth",
+  "Torn Punching Muscle"
+];
+
+async function setMalady(interaction) {
+  if (
+    !interaction.guildId ||
+    !interaction.memberPermissions?.has("Administrator")
+  ) {
+    return interaction.reply({
+      content: "Only administrators can use this command.",
+      ephemeral: true
+    });
+  }
+
+  const target = interaction.options.getUser("user", true);
+  const selected = interaction.options.getString("malady", true);
+
+  if (target.bot) {
+    return interaction.reply({
+      content: "Bots cannot be infected with maladies.",
+      ephemeral: true
+    });
+  }
+
+  if (!ADMIN_MALADIES.includes(selected)) {
+    return interaction.reply({
+      content: "Invalid malady selected.",
+      ephemeral: true
+    });
+  }
+
+  const member = await interaction.guild.members
+    .fetch(target.id)
+    .catch(() => null);
+
+  if (!member) {
+    return interaction.reply({
+      content: "This user is not a member of this server.",
+      ephemeral: true
+    });
+  }
+
+  const key = maladyKey(interaction.guildId, target.id);
+  const previous = maladies[key];
+  const now = Date.now();
+
+  const immunityUntil =
+    previous?.immunityUntil ||
+    (previous?.curedAt
+      ? previous.curedAt + MALADY_IMMUNITY
+      : 0);
+
+  if (immunityUntil > now) {
+    return interaction.reply({
+      content:
+        `<@${target.id}> is currently immune to maladies.\n` +
+        `Immunity expires <t:${Math.floor(immunityUntil / 1000)}:R>.`,
+      ephemeral: true
+    });
+  }
+
+  if (previous && !previous.cured) {
+    return interaction.reply({
+      content:
+        `<@${target.id}> already has **${previous.name}**. ` +
+        "They must receive treatment before being infected again.",
+      ephemeral: true
+    });
+  }
+
+  if (activePatient(interaction.guildId, target.id)) {
+    return interaction.reply({
+      content: "This member is currently undergoing surgery.",
+      ephemeral: true
+    });
+  }
+
+  const channel = await interaction.guild.channels
+    .fetch(MALADY_NOTIFICATION_CHANNEL)
+    .catch(() => null);
+
+  if (!channel?.isTextBased()) {
+    return interaction.reply({
+      content: "The malady notification channel is unavailable.",
+      ephemeral: true
+    });
+  }
+
+  const current = maladies[key];
+
+  if (current !== previous) {
+    return interaction.reply({
+      content: "The patient's malady status has changed. Please try again.",
+      ephemeral: true
+    });
+  }
+
+  maladies[key] = {
+    id: randomUUID(),
+    name: selected,
+    infectedAt: Date.now(),
+    infectedBy: interaction.user.id,
+    cured: false,
+    immunityUntil: 0,
+    enforced: true
+  };
+
+  try {
+    saveMaladies();
+  } catch (error) {
+    if (previous) {
+      maladies[key] = previous;
+    } else {
+      delete maladies[key];
+    }
+
+    throw error;
+  }
+
+  maladyMessageTimes.delete(key);
+  maladyWarningTimes.delete(key);
+
+  let announcement;
+
+  if (selected === "Grumbleteeth") {
+    announcement =
+      `## Malady Outbreak!\n` +
+      `<@${target.id}> has been infected with **Grumbleteeth**!\n\n` +
+      `Oh no! Their teeth have decided to stop cooperating. ` +
+      `Everything they try to say comes out as unintelligible mumbling.\n\n` +
+      `Doctors, grab your surgical tools! This patient needs immediate treatment.\n` +
+      `Use \`/surgery user:\` to cure them.`;
+  } else {
+    announcement =
+      `## Malady Outbreak!\n` +
+      `<@${target.id}> has developed **Torn Punching Muscle**!\n\n` +
+      `Apparently, punching too many blocks was not a great idea. ` +
+      `They can now only send one message every **5 seconds**.\n\n` +
+      `A qualified surgeon is urgently needed!\n` +
+      `Use \`/surgery user:\` to treat them.`;
+  }
+
+  let announced = true;
+
+  try {
+    await channel.send({
+      content: announcement,
+      allowedMentions: {
+        users: [target.id]
+      }
+    });
+  } catch (error) {
+    announced = false;
+    console.error("[MALADY ANNOUNCEMENT]", error);
+  }
+
+  return interaction.reply({
+    content:
+      `Successfully infected <@${target.id}> with **${selected}**.` +
+      (announced ? "" : "\nThe announcement could not be sent."),
+    ephemeral: true
+  });
+}
+
+async function handleMaladyMessage(message) {
+  if (!message.guildId || message.author.bot) return;
+
+  const key = maladyKey(
+    message.guildId,
+    message.author.id
+  );
+
+  const record = getMalady(
+    message.guildId,
+    message.author.id
+  );
+
+  if (!record || record.cured || !record.enforced) {
+    maladyMessageTimes.delete(key);
+    maladyWarningTimes.delete(key);
+    return;
+  }
+
+  const now = message.createdTimestamp;
+  const previous = maladyMessageTimes.get(key);
+
+  let warning;
+
+  if (record.name === "Grumbleteeth") {
+    warning =
+      `<@${message.author.id}> Mmmph... mmhmm?! ` +
+      `It seems your **Grumbleteeth** is getting worse! ` +
+      `Nobody understands what you're saying. ` +
+      `Find a doctor before trying to speak again!`;
+  } else if (record.name === "Torn Punching Muscle") {
+    if (
+      previous === undefined ||
+      now - previous >= PUNCHING_COOLDOWN
+    ) {
+      maladyMessageTimes.set(key, now);
+      return;
+    }
+
+    warning =
+      `<@${message.author.id}> Ouch! Slow down! ` +
+      `Your **Torn Punching Muscle** can't handle that much typing. ` +
+      `Wait 5 seconds between messages or find a surgeon to fix it!`;
+  } else {
+    return;
+  }
+
+  if (!message.deletable) return;
+
+  try {
+    await message.delete();
+  } catch (error) {
+    console.error("[MALADY DELETE]", error);
+    return;
+  }
+
+  if (getMalady(message.guildId, message.author.id)?.cured) {
+    return;
+  }
+
+  const lastWarning = maladyWarningTimes.get(key) || 0;
+
+  if (Date.now() - lastWarning < 5000) return;
+
+  maladyWarningTimes.set(key, Date.now());
+
+  await message.channel.send({
+    content: warning,
+    allowedMentions: {
+      users: [message.author.id]
+    }
+  }).catch(console.error);
+}
+curedBy: p.userId,
+immunityUntil: Date.now() + 2 * 60 * 60 * 1000
   };
 
   try {
@@ -545,9 +792,9 @@ async function scan(interaction) {
   }
 
   try {
-    const record =
-      getMalady(interaction.guildId, target.id) ||
-      assignMalady(interaction.guildId, target.id);
+const record =
+  getMalady(interaction.guildId, target.id) ||
+  { cured: true };
 
     const embed = new EmbedBuilder()
       .setTitle("Malady Scanner")
@@ -2252,6 +2499,13 @@ async function execute(interaction) {
     });
   }
 
+  if (target?.id === userId) {
+  return interaction.reply({
+    content:
+      "Even the best doctors cannot operate on themselves! Find another surgeon to treat your malady.",
+    ephemeral: true
+  });
+}
   if (target?.bot) {
     return interaction.reply({
       content: "You cannot perform surgery on bots.",
@@ -2305,7 +2559,7 @@ content: "Invalid diagnosis selected.",
     if (!record) {
       return interaction.reply({
         content:
-          "Scan this patient using `/malady user:` first.",
+"This patient has no active malady.",
         ephemeral: true
       });
     }
@@ -2485,7 +2739,19 @@ async function handleButton(interaction) {
       patient.success &&
       patient.targetId
     ) {
-      cureCommitted = cureMalady(patient);
+cureCommitted = cureMalady(patient);
+
+if (cureCommitted) {
+  await interaction.channel.send({
+    content:
+      `<@${patient.targetId}> has officially recovered from **${patient.diagnosis}**!\n` +
+      `Thanks to Dr. <@${patient.userId}>, the patient can finally return to normal.\n` +
+      `Malady immunity: **2 hours**.`,
+    allowedMentions: {
+      users: [patient.targetId, patient.userId]
+    }
+  }).catch(console.error);
+}
     }
 
     // UPDATE THE SAME MESSAGE
@@ -2565,24 +2831,7 @@ module.exports = {
   execute,
   scan,
   handleButton,
-  autocomplete
-};
-  const choices = DIAGNOSES
-    .filter(d => normalize(d.name).includes(focused))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .slice(0, 25)
-    .map(d => ({
-      name: d.name,
-      value: d.name
-    }));
-
-  await interaction.respond(choices);
-}
-
-module.exports = {
-  start,
-  execute,
-  scan,
-  handleButton,
-  autocomplete
+  autocomplete,
+  setMalady,
+  handleMaladyMessage
 };
