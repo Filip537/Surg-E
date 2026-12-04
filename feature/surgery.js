@@ -1035,9 +1035,9 @@ function createPatient(
   let diagnosis;
 
   if (target && record) {
-    diagnosis = MALADY_DIAGNOSES.find(
-      d => d.name === record.name
-    );
+diagnosis = DIAGNOSES.find(
+  d => normalize(d.name) === normalize(record.name)
+);
 } else if (selectedMalady) {
   diagnosis = DIAGNOSES.find(
     d => normalize(d.name) ===
@@ -3007,7 +3007,11 @@ async function autocomplete(interaction) {
 
   const choices = DIAGNOSES
     .filter(d => normalize(d.name).includes(focused))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => {
+      if (a.challenging) return -1;
+      if (b.challenging) return 1;
+      return a.name.localeCompare(b.name);
+    })
     .slice(0, 25)
     .map(d => ({
       name: d.name,
