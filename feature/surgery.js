@@ -2480,16 +2480,6 @@ font-family="GROBOLD"
 
   y += 38;
 
-  drawText(
-    "SURG-E TRAINING",
-    48,
-    y,
-    COLORS.yellow,
-    30
-  );
-
-  y += 38;
-
   if (p.finished) {
     drawText(
       p.success
@@ -2513,16 +2503,6 @@ font-family="GROBOLD"
     }
   } else {
     const guide = getTrainingStep(p);
-
-    for (const line of wrapText(
-      `Diagnosis: ${p.diagnosis}`,
-      48
-    )) {
-      drawText(line, 48, y, COLORS.blue, 25);
-      y += 34;
-    }
-
-    y += 6;
 
     drawText(
       `Step ${p.turns + 1}: Use ${guide.label}`,
