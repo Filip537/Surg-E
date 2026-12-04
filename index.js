@@ -13,6 +13,7 @@ const surgguide = require("./feature/surgguide.js");
 const cook = require("./feature/cook.js");
 const examination = require("./feature/examination.js");
 const emergency = require("./feature/emergency.js");
+const tournament = require("./feature/tournament.js");
 const client = new Client({
   intents: [
 GatewayIntentBits.Guilds,
@@ -22,8 +23,9 @@ GatewayIntentBits.GuildMessages
 
 client.once(Events.ClientReady, readyClient => {
 examination.start();
-emergency.start();
 surgery.start();
+emergency.start();
+tournament.start();
 
   console.log(`${readyClient.user.tag} is online.`);
 
@@ -47,7 +49,10 @@ const isAdmin =
 
 const isPublicCommand =
   interaction.isChatInputCommand() &&
-  interaction.commandName === "displaymaladies";
+  (
+    interaction.commandName === "displaymaladies" ||
+    interaction.commandName === "surgtournament"
+  );
 
 const isSurgeryButton =
   interaction.isButton() &&
@@ -55,7 +60,8 @@ const isSurgeryButton =
     interaction.customId.startsWith("surg:") ||
     interaction.customId.startsWith("cook:") ||
     interaction.customId.startsWith("exam:") ||
-    interaction.customId.startsWith("emg:")
+    interaction.customId.startsWith("emg:") ||
+    interaction.customId.startsWith("tour:")
   );
 const isCookbookSelect =
   interaction.isStringSelectMenu() &&
@@ -132,7 +138,12 @@ case "surgleaderboard":
   return await examination.leaderboard(interaction);
 case "emergency":
   return await emergency.execute(interaction);
-          
+
+          case "emergency":
+  return await emergency.execute(interaction);
+
+case "surgtournament":
+  return await tournament.execute(interaction);
 case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
@@ -156,7 +167,12 @@ case "help": {
 },
               {
   name: "/emergency",
-  value: "Perform real-time emergency surgeries with critical patients, multiple complications, difficulty levels and optional practice mode.",
+  value: "Perform real-time emergency surgeries with multiple difficulty levels, complications and medical grades.",
+  inline: false
+},
+{
+  name: "/surgtournament",
+  value: "Host competitive surgery tournaments for 4, 8 or 16 participants.",
   inline: false
 },
 {
@@ -229,6 +245,19 @@ case "help": {
 
     if (
   interaction.isButton() &&
+  interaction.customId.startsWith("emg:")
+) {
+  return await emergency.handleButton(interaction);
+}
+
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith("tour:")
+) {
+  return await tournament.handleButton(interaction);
+}
+    if (
+  interaction.isButton() &&
   interaction.customId.startsWith("surg:")
 ) {
   return await surgery.handleButton(interaction);
@@ -288,12 +317,14 @@ client.on("messageDelete", async message => {
   await cook.handleMessageDelete(message);
   await examination.handleMessageDelete(message);
   await emergency.handleMessageDelete(message);
+  await tournament.handleMessageDelete(message);
 });
 
 client.on("messageDeleteBulk", async messages => {
   await cook.handleMessageDeleteBulk(messages);
   await examination.handleMessageDeleteBulk(messages);
   await emergency.handleMessageDeleteBulk(messages);
+  await tournament.handleMessageDeleteBulk(messages);
 });
 client.on("error", console.error);
 
