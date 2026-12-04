@@ -328,7 +328,62 @@ const MALADY_DIAGNOSES = [
   isMalady: true
 }));
 
+const CUSTOM_DIAGNOSES = [
+  {
+    name: "Dizzy Brain (Customs)",
+    cuts: 1,
+    blood: 100,
+    temp: 100,
+    fever: 0.2,
+    visibility: 80,
+    difficulty: 1
+  },
+  {
+    name: "Frozen Bones (Customs)",
+    cuts: 2,
+    blood: 100,
+    broken: 3,
+    shattered: 2,
+    temp: 98.6,
+    visibility: 60,
+    difficulty: 2
+  },
+  {
+    name: "Toxic Blood (Customs)",
+    cuts: 4,
+    blood: 50,
+    bleeding: 3,
+    temp: 105,
+    fever: 0.9,
+    dirt: 2,
+    visibility: 40,
+    heartRisk: 0.05,
+    difficulty: 3
+  },
+  {
+    name: "Cursed Soul (Customs)",
+    cuts: 6,
+    blood: 40,
+    broken: 2,
+    shattered: 4,
+    bleeding: 3,
+    temp: 107,
+    fever: 1.2,
+    dirt: 3,
+    visibility: 30,
+    heartRisk: 0.15,
+    condition: "Antibiotic Resistant",
+    difficulty: 4,
+    challenging: true
+  }
+].map(d => ({
+  ...d,
+  custom: true,
+  isMalady: true
+}));
+
 const DIAGNOSES = [
+  ...CUSTOM_DIAGNOSES,
   ...NORMAL_DIAGNOSES,
   ...MALADY_DIAGNOSES
 ];
@@ -1083,12 +1138,13 @@ if (target && record) {
 } else if (selectedMalady) {
   diagnosis = findDiagnosis(selectedMalady);
 } else {
-  diagnosis = pick(
-    DIAGNOSES.filter(
-      d => !d.challenging &&
-        !ADMIN_MALADIES.includes(d.name)
-    )
-  );
+diagnosis = pick(
+  DIAGNOSES.filter(
+    d => !d.challenging &&
+      !d.custom &&
+      !ADMIN_MALADIES.includes(d.name)
+  )
+);
 }
 
   if (!diagnosis) {
@@ -1486,6 +1542,49 @@ function unlockFix(p) {
 
 function maladyEvents(p) {
   if (p.fixed || p.finished) return;
+  if (
+  p.diagnosis === "Dizzy Brain (Customs)" &&
+  chance(0.05)
+) {
+  p.visibility = Math.max(0, p.visibility - 15);
+
+  p.feedback +=
+    "\nThe patient's dizziness has obscured the operation site!";
+}
+
+if (
+  p.diagnosis === "Frozen Bones (Customs)" &&
+  p.broken + p.shattered < 5 &&
+  chance(0.10)
+) {
+  p.broken++;
+
+  p.feedback +=
+    "\nOne of the patient's fragile bones has fractured again!";
+}
+
+if (
+  p.diagnosis === "Toxic Blood (Customs)" &&
+  chance(0.15)
+) {
+  p.blood = Math.max(0, p.blood - 8);
+
+  p.feedback +=
+    "\nThe toxins have caused sudden blood loss!";
+}
+
+if (
+  p.diagnosis === "Cursed Soul (Customs)" &&
+  chance(0.10)
+) {
+  if (p.incisions > 0) {
+    p.incisions++;
+    p.bleeding = Math.min(6, p.bleeding + 1);
+
+    p.feedback +=
+      "\nThe curse has reopened an incision!";
+  }
+}
 if (
   p.diagnosis === "Systemic Collapse (Challenging)" &&
   chance(0.15)
@@ -2013,6 +2112,17 @@ function diagnosisText(p) {
   }
 
   const descriptions = {
+    "Dizzy Brain (Customs)":
+  "Patient is experiencing severe dizziness and mild neurological complications.",
+
+"Frozen Bones (Customs)":
+  "Patient's bones have become extremely brittle and are prone to repeated fractures.",
+
+"Toxic Blood (Customs)":
+  "Patient's bloodstream is contaminated with toxins, causing severe fever and internal bleeding.",
+
+"Cursed Soul (Customs)":
+  "Patient is suffering from a mysterious curse causing extensive fractures, severe infection and cardiac instability.",
     "Systemic Collapse (Challenging)":
   "Patient is suffering from multiple organ failure, severe internal bleeding, extensive fractures and a critical infection.",
     "Broken Everything":
@@ -3034,19 +3144,31 @@ cleanupTimer.unref();
 // ==========================================
 
 async function autocomplete(interaction) {
-let focused = normalize(
-  interaction.options.getFocused()
-);
+  let focused = normalize(
+    interaction.options.getFocused()
+  );
 
-if (focused === "heartbroken") {
-  focused = "brokenheart";
-}
+  if (focused === "heartbroken") {
+    focused = "brokenheart";
+  }
 
   const choices = DIAGNOSES
     .filter(d => normalize(d.name).includes(focused))
     .sort((a, b) => {
-      if (a.challenging) return -1;
-      if (b.challenging) return 1;
+      if (Boolean(a.custom) !== Boolean(b.custom)) {
+        return Number(Boolean(b.custom)) -
+          Number(Boolean(a.custom));
+      }
+
+      if (a.custom && b.custom) {
+        return a.difficulty - b.difficulty;
+      }
+
+      if (Boolean(a.challenging) !== Boolean(b.challenging)) {
+        return Number(Boolean(b.challenging)) -
+          Number(Boolean(a.challenging));
+      }
+
       return a.name.localeCompare(b.name);
     })
     .slice(0, 25)
