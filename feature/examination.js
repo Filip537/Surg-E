@@ -3600,7 +3600,41 @@ async function beginExamination(
 ) {
   const guildId = interaction.guildId;
   const userId = interaction.user.id;
+if (
+  require("./tournament.js").isTournamentActive(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "You cannot start an examination during an active tournament.",
+    ephemeral: true
+  });
+}
 
+if (
+  require("./emergency.js").isEmergencyActive(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "You cannot start an examination during an active emergency.",
+    ephemeral: true
+  });
+}
+
+if (
+  require("./surgery.js").hasActiveSurgery(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "You cannot start an examination during an active surgery.",
+    ephemeral: true
+  });
+}
   if (
     getSession(guildId, userId)
   ) {
@@ -3753,7 +3787,41 @@ async function execute(interaction) {
       ephemeral: true
     });
   }
+if (
+  require("./tournament.js").isTournamentActive(
+    interaction.guildId,
+    interaction.user.id
+  )
+) {
+  return interaction.reply({
+    content: "You are currently participating in a tournament. Complete your tournament before starting an examination.",
+    ephemeral: true
+  });
+}
 
+if (
+  require("./emergency.js").isEmergencyActive(
+    interaction.guildId,
+    interaction.user.id
+  )
+) {
+  return interaction.reply({
+    content: "Complete your active emergency before starting an examination.",
+    ephemeral: true
+  });
+}
+
+if (
+  require("./surgery.js").hasActiveSurgery(
+    interaction.guildId,
+    interaction.user.id
+  )
+) {
+  return interaction.reply({
+    content: "Complete your active surgery before starting an examination.",
+    ephemeral: true
+  });
+}
   const record = getRecord(
     interaction.guildId,
     interaction.user.id
