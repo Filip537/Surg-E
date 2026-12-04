@@ -30,13 +30,13 @@ const commands = [
         .setDescription("Select a member to treat")
         .setRequired(false)
     )
-    .addStringOption(option =>
-      option
-        .setName("malady")
-        .setDescription("Select a diagnosis to practice")
-        .setRequired(false)
-        .setAutocomplete(true)
-    ),
+.addStringOption(option =>
+  option
+    .setName("malady")
+    .setDescription("Select a diagnosis to practice")
+    .setRequired(false)
+    .setAutocomplete(true)
+),
 
 new SlashCommandBuilder()
   .setName("surgguide")
@@ -98,6 +98,33 @@ new SlashCommandBuilder()
   .setName("help")
   .setDescription("View all Surg-E commands and features"),
 
+  new SlashCommandBuilder()
+  .setName("setmalady")
+  .setDescription("Infect a member with a malady")
+  .setDefaultMemberPermissions(8n)
+  .setDMPermission(false)
+  .addUserOption(option =>
+    option
+      .setName("user")
+      .setDescription("Select a member to infect")
+      .setRequired(true)
+  )
+  .addStringOption(option =>
+    option
+      .setName("malady")
+      .setDescription("Select the malady")
+      .setRequired(true)
+      .addChoices(
+        {
+          name: "Grumbleteeth",
+          value: "Grumbleteeth"
+        },
+        {
+          name: "Torn Punching Muscle",
+          value: "Torn Punching Muscle"
+        }
+      )
+  ),
   new SlashCommandBuilder()
     .setName("malady")
     .setDescription("Scan a member for maladies")
