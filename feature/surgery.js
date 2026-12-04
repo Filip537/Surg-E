@@ -858,16 +858,7 @@ function canUse(p, tool) {
       return p.incisions >= (tough ? 2 : 1);
 
     case "fix":
-      return (
-        p.fixUnlocked &&
-        !p.fixed &&
-        p.incisions >= (
-          tough
-            ? Math.max(2, p.requiredCuts)
-            : p.requiredCuts
-        )
-      );
-
+  return p.fixUnlocked && !p.fixed;
     case "sponge":
     case "anesthetic":
     case "stitches":
@@ -969,7 +960,8 @@ function unlockFix(p) {
   if (
     !p.diagnosed ||
     p.type !== "operation" ||
-    p.fixed
+    p.fixed ||
+    p.fixUnlocked
   ) {
     return;
   }
@@ -979,7 +971,9 @@ function unlockFix(p) {
       ? Math.max(2, p.requiredCuts)
       : p.requiredCuts;
 
-  p.fixUnlocked = p.incisions >= required;
+  if (p.incisions >= required) {
+    p.fixUnlocked = true;
+  }
 }
 
 // ==========================================
