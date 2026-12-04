@@ -365,6 +365,23 @@ function normalize(text) {
     .replace(/[^a-z0-9]/g, "");
 }
 
+function findDiagnosis(value) {
+  const input = normalize(value);
+
+  if (!input) return null;
+
+  const exact = DIAGNOSES.find(
+    d => normalize(d.name) === input
+  );
+
+  if (exact) return exact;
+
+  const matches = DIAGNOSES.filter(
+    d => normalize(d.name).startsWith(input)
+  );
+
+  return matches.length === 1 ? matches[0] : null;
+}
 function escapeXML(text) {
   return String(text ?? "")
     .replace(/&/g, "&amp;")
@@ -1039,15 +1056,10 @@ function createPatient(
 ) {
   let diagnosis;
 
-  if (target && record) {
-diagnosis = DIAGNOSES.find(
-  d => normalize(d.name) === normalize(record.name)
-);
+if (target && record) {
+  diagnosis = findDiagnosis(record.name);
 } else if (selectedMalady) {
-  diagnosis = DIAGNOSES.find(
-    d => normalize(d.name) ===
-      normalize(selectedMalady)
-  );
+  diagnosis = findDiagnosis(selectedMalady);
 } else {
   diagnosis = pick(
     DIAGNOSES.filter(
@@ -2717,18 +2729,12 @@ async function execute(interaction) {
     });
   }
 
-  if (
-    selectedMalady &&
-!DIAGNOSES.some(
-  d => normalize(d.name) ===
-    normalize(selectedMalady)
-)
-  ) {
-    return interaction.reply({
-content: "Invalid diagnosis selected.",
-      ephemeral: true
-    });
-  }
+  if (selectedMalady && !findDiagnosis(selectedMalady)) {
+  return interaction.reply({
+    content: `Diagnosis "${selectedMalady}" was not found. Please select a diagnosis from the autocomplete list.`,
+    ephemeral: true
+  });
+}
 
   const existing = sessions.get(userId);
 
