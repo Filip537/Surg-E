@@ -513,7 +513,7 @@ immunityUntil: Date.now() + 2 * 60 * 60 * 1000
   }
 }
 
-const MALADY_NOTIFICATION_CHANNEL = "1411995708403486780";
+const MALADY_NOTIFICATION_CHANNEL = "1578281741343522826";
 const MALADY_IMMUNITY = 2 * 60 * 60 * 1000;
 const PUNCHING_COOLDOWN = 5000;
 
@@ -687,6 +687,74 @@ async function setMalady(interaction) {
   });
 }
 
+async function adminCure(interaction) {
+  if (
+    !interaction.guildId ||
+    !interaction.memberPermissions?.has("Administrator")
+  ) {
+    return interaction.reply({
+      content: "Only administrators can use this command.",
+      ephemeral: true
+    });
+  }
+
+  const target = interaction.options.getUser("user", true);
+  const key = maladyKey(interaction.guildId, target.id);
+  const record = getMalady(interaction.guildId, target.id);
+
+  if (!record || record.cured) {
+    return interaction.reply({
+      content: `<@${target.id}> has no active malady.`,
+      ephemeral: true
+    });
+  }
+
+  if (activePatient(interaction.guildId, target.id)) {
+    return interaction.reply({
+      content: "This member is currently undergoing surgery.",
+      ephemeral: true
+    });
+  }
+
+  const cured = cureMalady({
+    guildId: interaction.guildId,
+    targetId: target.id,
+    maladyId: record.id,
+    userId: interaction.user.id
+  });
+
+  if (!cured) {
+    return interaction.reply({
+      content: "Unable to cure this member.",
+      ephemeral: true
+    });
+  }
+
+  maladyMessageTimes.delete(key);
+  maladyWarningTimes.delete(key);
+
+  await interaction.reply({
+    content: `Successfully cured <@${target.id}> of **${record.name}**.`,
+    ephemeral: true
+  });
+
+  const channel = await interaction.guild.channels
+    .fetch(MALADY_NOTIFICATION_CHANNEL)
+    .catch(() => null);
+
+  if (channel?.isTextBased()) {
+    await channel.send({
+      content:
+        `## Malady Recovery!\n` +
+        `<@${target.id}> has officially recovered from **${record.name}**!\n\n` +
+        `All malady restrictions have been removed by an administrator.\n` +
+        `Malady immunity: **2 hours**.`,
+      allowedMentions: {
+        users: [target.id]
+      }
+    }).catch(console.error);
+  }
+}
 async function handleMaladyMessage(message) {
   if (!message.guildId || message.author.bot) return;
 
@@ -2846,5 +2914,6 @@ module.exports = {
   handleButton,
   autocomplete,
   setMalady,
-  handleMaladyMessage
+  handleMaladyMessage,
+  adminCure
 };
