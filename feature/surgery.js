@@ -2073,55 +2073,75 @@ function buildButtons(p) {
 // ==========================================
 
 async function updatePanel(interaction, p) {
-  const content = p.targetId
-    ? `**Surgeon:** <@${p.userId}>\n` +
-      `**Patient:** <@${p.targetId}>\n` +
-      "**Mode:** Malady Surgery"
-    : `**Surgeon:** <@${p.userId}>\n` +
-      "**Patient:** Surg-E\n" +
-      `**Mode:** ${p.isMalady ? "Malady Practice" : "Normal Surgery"}`;
+  const surgeonName =
+    interaction.member?.displayName ||
+    interaction.user.globalName ||
+    interaction.user.username;
+
+  const patientName = p.targetId
+    ? `<@${p.targetId}>`
+    : "Surg-E";
+
+  const title = p.finished
+    ? p.success
+      ? `${surgeonName} successfully completed a surgery`
+      : `${surgeonName} failed a surgery`
+    : `${surgeonName} is performing a surgery`;
+
+  const avatar = interaction.client.user.displayAvatarURL({
+    size: 256
+  });
 
   const common = {
-    content,
+    content: null,
     components: buildButtons(p),
     allowedMentions: {
       parse: []
     }
   };
 
-  if (!p.imageFallback) {
-    try {
-      const buffer = await renderSurgeryImage(p);
+  try {
+    const buffer = await renderSurgeryImage(p);
 
-      const attachment = new AttachmentBuilder(
-        buffer,
-        {
-          name: `surgery-${p.id}-${p.turns}.png`
-        }
-      );
+    const filename = `surgery-${p.id}-${p.turns}-${randomUUID()}.png`;
 
-      return await interaction.editReply({
-        ...common,
-        embeds: [],
-        attachments: [],
-        files: [attachment]
-      });
+    const attachment = new AttachmentBuilder(buffer, {
+      name: filename
+    });
 
-    } catch (error) {
-      console.error(
-        "[SURGERY IMAGE]",
-        error.message
-      );
+    const embed = new EmbedBuilder()
+      .setColor("#57F287")
+      .setTitle(title)
+      .setDescription(`**Patient:** ${patientName}`)
+      .setThumbnail(avatar)
+      .setImage(`attachment://${filename}`);
 
-      p.imageFallback = true;
-    }
+    return await interaction.editReply({
+      ...common,
+      embeds: [embed],
+      attachments: [],
+      files: [attachment]
+    });
+
+  } catch (error) {
+    console.error("[SURGERY IMAGE]", error);
+
+    const fallback = buildEmbed(p)
+      .setColor("#57F287")
+      .setTitle(title)
+      .setThumbnail(avatar);
+
+    fallback.setDescription(
+      `**Patient:** ${patientName}\n\n` +
+      fallback.data.description
+    );
+
+    return await interaction.editReply({
+      ...common,
+      attachments: [],
+      embeds: [fallback]
+    });
   }
-
-  return interaction.editReply({
-    ...common,
-    attachments: [],
-    embeds: [buildEmbed(p)]
-  });
 }
 
 // ==========================================
