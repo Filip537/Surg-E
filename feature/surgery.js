@@ -1475,7 +1475,8 @@ if (
     !p.trainingExam &&
     !p.examination &&
     !p.practice &&
-    !p.emergency
+    !p.emergency &&
+    !p.tournament
   ) {
     try {
 require("./examination.js").recordSurgery(p);
@@ -3250,7 +3251,18 @@ function activePatient(guildId, targetId) {
 async function execute(interaction) {
   const userId = interaction.user.id;
   const guildId = interaction.guildId;
-
+if (
+  guildId &&
+  require("./tournament.js").isTournamentActive(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "You are currently participating in a tournament. Complete your tournament before starting another surgery.",
+    ephemeral: true
+  });
+}
   if (
   guildId &&
   require("./emergency.js").isEmergencyActive(
@@ -3520,7 +3532,17 @@ async function handleButton(interaction) {
     // RESTART SURGERY
 
     if (restarting && patient.finished) {
-
+if (
+  require("./tournament.js").isTournamentActive(
+    patient.guildId,
+    userId
+  )
+) {
+  return interaction.followUp({
+    content: "You are currently participating in a tournament. Complete your tournament before starting another surgery.",
+    ephemeral: true
+  });
+}
       if (
   require("./emergency.js").isEmergencyActive(
     patient.guildId,
