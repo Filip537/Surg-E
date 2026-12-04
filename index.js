@@ -31,20 +31,36 @@ client.on(Events.InteractionCreate, async interaction => {
   try {
     const SURGERY_CHANNEL = "1578281741343522826";
 
-    if (interaction.channelId !== SURGERY_CHANNEL) {
-      if (interaction.isAutocomplete()) {
-        return await interaction.respond([]);
-      }
+const isAdmin =
+  interaction.memberPermissions?.has("Administrator") ?? false;
 
-      if (interaction.isChatInputCommand() || interaction.isButton()) {
-        return await interaction.reply({
-          content: `Please use Surg-E commands in <#${SURGERY_CHANNEL}>.`,
-          ephemeral: true
-        });
-      }
+const isPublicCommand =
+  interaction.isChatInputCommand() &&
+  interaction.commandName === "displaymaladies";
 
-      return;
-    }
+const isSurgeryButton =
+  interaction.isButton() &&
+  interaction.customId.startsWith("surg:");
+
+if (
+  interaction.channelId !== SURGERY_CHANNEL &&
+  !isAdmin &&
+  !isPublicCommand &&
+  !isSurgeryButton
+) {
+  if (interaction.isAutocomplete()) {
+    return await interaction.respond([]);
+  }
+
+  if (interaction.isChatInputCommand() || interaction.isButton()) {
+    return await interaction.reply({
+      content: `Please use Surg-E commands in <#${SURGERY_CHANNEL}>.`,
+      ephemeral: true
+    });
+  }
+
+  return;
+}
 
     if (interaction.isAutocomplete()) {
       if (interaction.commandName === "surgery") {
@@ -92,6 +108,11 @@ case "cure":
               {
   name: "/surgguide",
   value: "View step-by-step treatment guides for all Growtopia maladies.",
+  inline: false
+},
+              {
+  name: "/displaymaladies",
+  value: "Display all currently infected members and their maladies.",
   inline: false
 },
               {
