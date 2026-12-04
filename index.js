@@ -11,6 +11,7 @@ const {
 const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
 const cook = require("./feature/cook.js");
+const examination = require("./feature/examination.js");
 const client = new Client({
   intents: [
 GatewayIntentBits.Guilds,
@@ -19,7 +20,8 @@ GatewayIntentBits.GuildMessages
 });
 
 client.once(Events.ClientReady, readyClient => {
-  surgery.start();
+examination.start();
+surgery.start();
 
   console.log(`${readyClient.user.tag} is online.`);
 
@@ -49,9 +51,9 @@ const isSurgeryButton =
   interaction.isButton() &&
   (
     interaction.customId.startsWith("surg:") ||
-    interaction.customId.startsWith("cook:")
+    interaction.customId.startsWith("cook:") ||
+    interaction.customId.startsWith("exam:")
   );
-
 const isCookbookSelect =
   interaction.isStringSelectMenu() &&
   interaction.customId.startsWith("cookbook:");
@@ -111,7 +113,21 @@ case "cure":
 
 case "displaymaladies":
   return await surgery.displayMaladies(interaction);
+case "examination":
+  return await examination.execute(interaction);
 
+case "surgeon":
+  return await examination.surgeon(interaction);
+
+case "certificate":
+  return await examination.certificate(interaction);
+
+case "examhistory":
+  return await examination.history(interaction);
+
+case "surgleaderboard":
+  return await examination.leaderboard(interaction);
+          
 case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
@@ -159,6 +175,31 @@ case "help": {
   inline: false
 },
               {
+  name: "/examination",
+  value: "Check examination requirements, take medical examinations and earn medical licenses.",
+  inline: false
+},
+{
+  name: "/surgeon",
+  value: "View surgery statistics, success rate, streaks and medical rank.",
+  inline: false
+},
+{
+  name: "/certificate",
+  value: "Display your earned medical license certificate.",
+  inline: false
+},
+{
+  name: "/examhistory",
+  value: "View your previous medical examination results.",
+  inline: false
+},
+{
+  name: "/surgleaderboard",
+  value: "View the highest-ranked surgeons in the server.",
+  inline: false
+},
+              {
                 name: "/help",
                 value: "Display all available commands and their features.",
                 inline: false
@@ -189,7 +230,12 @@ if (
 ) {
   return await cook.handleButton(interaction);
 }
-
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith("exam:")
+) {
+  return await examination.handleButton(interaction);
+}
 if (
   interaction.isStringSelectMenu() &&
   interaction.customId.startsWith("cookbook:")
@@ -222,12 +268,14 @@ client.on(Events.MessageCreate, async message => {
   }
 });
 
-client.on("messageDelete", message => {
-  cook.handleMessageDelete(message);
+client.on("messageDelete", async message => {
+  await cook.handleMessageDelete(message);
+  await examination.handleMessageDelete(message);
 });
 
-client.on("messageDeleteBulk", messages => {
-  cook.handleMessageDeleteBulk(messages);
+client.on("messageDeleteBulk", async messages => {
+  await cook.handleMessageDeleteBulk(messages);
+  await examination.handleMessageDeleteBulk(messages);
 });
 client.on("error", console.error);
 
