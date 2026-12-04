@@ -3886,6 +3886,20 @@ async function certificate(interaction) {
     }
 
     return interaction.reply({
+      ...payload,
+      ephemeral: true
+    }).catch(console.error);
+  }
+}
+
+async function history(interaction) {
+  if (!interaction.guildId) {
+    return interaction.reply({
+      content: "This command can only be used in a server.",
+      ephemeral: true
+    });
+  }
+
   const user =
     interaction.options.getUser("user") ||
     interaction.user;
@@ -3901,20 +3915,6 @@ async function certificate(interaction) {
     user.username,
     record
   );
-  }
-
-  const record = getRecord(
-    interaction.guildId,
-    interaction.user.id
-  );
-
-  await interaction.deferReply();
-
-  const buffer =
-    await renderHistory(
-      interaction.user.username,
-      record
-    );
 
   return interaction.editReply(
     await createImagePayload(
@@ -3924,7 +3924,6 @@ async function certificate(interaction) {
     )
   );
 }
-
 async function leaderboard(interaction) {
   if (!interaction.guildId) {
     return interaction.reply({
