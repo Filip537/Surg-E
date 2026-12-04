@@ -1612,17 +1612,17 @@ function advanceTurn(
 // ==========================================
 
 function skillFailRate(p) {
+function skillFailRate(p) {
   const base =
     CONFIG.baseSkillFail +
     (100 - CONFIG.surgeonSkill) * 0.0015;
 
   return limit(
-    base * (1 + (100 - p.visibility) / 25),
+    base * (1 + (100 - p.visibility) / 100),
     0,
-    1
+    0.10
   );
 }
-
 function applySkillFail(p, tool, rate) {
   p.skillFails++;
 
