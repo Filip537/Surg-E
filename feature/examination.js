@@ -3781,11 +3781,10 @@ async function execute(interaction) {
     });
   }
 
-  const subcommand =
-    interaction.options
-      .getSubcommand(false);
+  const practice =
+    interaction.options.getBoolean("practice") ?? false;
 
-  if (subcommand === "practice") {
+  if (practice) {
     const license =
       getNextLicense(record) ||
       LICENSES[LICENSES.length - 1];
@@ -3887,18 +3886,21 @@ async function certificate(interaction) {
     }
 
     return interaction.reply({
-      ...payload,
-      ephemeral: true
-    }).catch(console.error);
-  }
-}
-async function history(interaction) {
-  if (!interaction.guildId) {
-    return interaction.reply({
-      content:
-        "This command can only be used in a server.",
-      ephemeral: true
-    });
+  const user =
+    interaction.options.getUser("user") ||
+    interaction.user;
+
+  const record = getRecord(
+    interaction.guildId,
+    user.id
+  );
+
+  await interaction.deferReply();
+
+  const buffer = await renderHistory(
+    user.username,
+    record
+  );
   }
 
   const record = getRecord(
