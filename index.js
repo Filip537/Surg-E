@@ -4,7 +4,8 @@ const {
   Client,
   GatewayIntentBits,
   Events,
-  ActivityType
+  ActivityType,
+  EmbedBuilder
 } = require("discord.js");
 
 const surgery = require("./feature/surgery.js");
@@ -20,7 +21,7 @@ client.once(Events.ClientReady, readyClient => {
 
   console.log(`${readyClient.user.tag} is online.`);
 
-  readyClient.user.setActivity("/surgery | GrowSurg", {
+  readyClient.user.setActivity("The Growtopia Surg-E Bot", {
     type: ActivityType.Playing
   });
 });
@@ -34,6 +35,43 @@ client.on(Events.InteractionCreate, async interaction => {
 
         case "malady":
           return await surgery.scan(interaction);
+
+        case "help": {
+          const embed = new EmbedBuilder()
+            .setColor("#57F287")
+            .setTitle("Surg-E | Command Guide")
+            .setDescription(
+              "Welcome to Surg-E, your Growtopia surgery practice bot! Use the commands below to get started."
+            )
+            .setThumbnail(
+              client.user.displayAvatarURL({ size: 256 })
+            )
+            .addFields(
+              {
+                name: "/surgery",
+                value: "Practice Growtopia surgery using interactive surgical tools and treat different medical conditions.",
+                inline: false
+              },
+              {
+                name: "/malady",
+                value: "Scan a user to check their current maladies.",
+                inline: false
+              },
+              {
+                name: "/help",
+                value: "Display all available commands and their features.",
+                inline: false
+              }
+            )
+            .setFooter({
+              text: "Surg-E • Growtopia Surgery Simulator",
+              iconURL: client.user.displayAvatarURL()
+            });
+
+          return await interaction.reply({
+            embeds: [embed]
+          });
+        }
       }
     }
 
