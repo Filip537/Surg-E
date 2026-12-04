@@ -1470,11 +1470,12 @@ function finish(p, success, reason) {
   p.success = success;
   p.feedback = reason;
 
-  if (
+if (
     !p.training &&
     !p.trainingExam &&
     !p.examination &&
-    !p.practice
+    !p.practice &&
+    !p.emergency
   ) {
     try {
 require("./examination.js").recordSurgery(p);
@@ -3224,6 +3225,15 @@ function isActive(p) {
   );
 }
 
+function hasActiveSurgery(guildId, userId) {
+  const patient = sessions.get(userId);
+
+  return Boolean(
+    patient &&
+    patient.guildId === guildId &&
+    isActive(patient)
+  );
+}
 function activePatient(guildId, targetId) {
   return Array.from(sessions.values()).find(
     p =>
@@ -3241,6 +3251,18 @@ async function execute(interaction) {
   const userId = interaction.user.id;
   const guildId = interaction.guildId;
 
+  if (
+  guildId &&
+  require("./emergency.js").isEmergencyActive(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "You are currently handling an emergency. Complete your emergency before starting another surgery.",
+    ephemeral: true
+  });
+}
   if (
     guildId &&
     require("./examination.js").isExamActive(guildId, userId)
@@ -3498,6 +3520,30 @@ async function handleButton(interaction) {
     // RESTART SURGERY
 
     if (restarting && patient.finished) {
+
+      if (
+  require("./emergency.js").isEmergencyActive(
+    patient.guildId,
+    userId
+  )
+) {
+  return interaction.followUp({
+    content: "You must complete your active emergency before starting another surgery.",
+    ephemeral: true
+  });
+}
+
+if (
+  require("./examination.js").isExamActive(
+    patient.guildId,
+    userId
+  )
+) {
+  return interaction.followUp({
+    content: "You must complete your medical examination first.",
+    ephemeral: true
+  });
+}
   const next = createPatient(
     userId,
     interaction.user.username,
@@ -3687,6 +3733,7 @@ module.exports = {
   handleMaladyMessage,
   adminCure,
   displayMaladies,
+  hasActiveSurgery,
   examEngine: {
     diagnoses: DIAGNOSES,
     createPatient,
@@ -3696,6 +3743,8 @@ module.exports = {
     checkResult,
     buildButtons,
     buildEmbed,
-    renderSurgeryImage
+    renderSurgeryImage,
+    getTrainingStep,
+    totalBleeding
   }
 };
