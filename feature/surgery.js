@@ -1469,6 +1469,27 @@ function finish(p, success, reason) {
   p.finished = true;
   p.success = success;
   p.feedback = reason;
+
+  if (
+    !p.training &&
+    !p.trainingExam &&
+    !p.examination &&
+    !p.practice
+  ) {
+    try {
+      require("./examination.js").recordSurgery(
+        p.guildId,
+        p.userId,
+        success,
+        p.diagnosis
+      );
+    } catch (error) {
+      console.error(
+        "[SURGERY STATISTICS]",
+        error
+      );
+    }
+  }
 }
 
 function checkResult(p) {
@@ -1819,7 +1840,7 @@ function advanceTurn(
 // ==========================================
 
 function skillFailRate(p) {
-  if (p.training) return 0;
+if (p.training || p.examination) return 0;
 
   const base =
     CONFIG.baseSkillFail +
@@ -3225,6 +3246,17 @@ async function execute(interaction) {
   const userId = interaction.user.id;
   const guildId = interaction.guildId;
 
+  if (
+    guildId &&
+    require("./examination.js").isExamActive(guildId, userId)
+  ) {
+    return interaction.reply({
+      content:
+        "You are currently participating in a medical examination. Please complete your examination before starting another surgery.",
+      ephemeral: true
+    });
+  }
+
   const target =
   interaction.commandName === "train-e"
     ? null
@@ -3659,5 +3691,20 @@ module.exports = {
   setMalady,
   handleMaladyMessage,
   adminCure,
-  displayMaladies
+  displayMaladies,
+
+  engine: {
+    DIAGNOSES,
+    EMOJIS,
+    CONDITIONS,
+    TOOL_ROWS,
+    createPatient,
+    applyTool,
+    canUse,
+    finish,
+    checkResult,
+    buildButtons,
+    buildEmbed,
+    renderSurgeryImage
+  }
 };
