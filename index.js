@@ -21,6 +21,7 @@ GatewayIntentBits.GuildMessages
 
 client.once(Events.ClientReady, readyClient => {
 examination.start();
+emergency.start();
 surgery.start();
 
   console.log(`${readyClient.user.tag} is online.`);
@@ -52,7 +53,8 @@ const isSurgeryButton =
   (
     interaction.customId.startsWith("surg:") ||
     interaction.customId.startsWith("cook:") ||
-    interaction.customId.startsWith("exam:")
+    interaction.customId.startsWith("exam:") ||
+    interaction.customId.startsWith("emg:")
   );
 const isCookbookSelect =
   interaction.isStringSelectMenu() &&
@@ -127,6 +129,8 @@ case "examhistory":
 
 case "surgleaderboard":
   return await examination.leaderboard(interaction);
+case "emergency":
+  return await emergency.execute(interaction);
           
 case "help": {
           const embed = new EmbedBuilder()
@@ -147,6 +151,11 @@ case "help": {
               {
   name: "/cook",
   value: "Cook different dishes using interactive ingredients, seasonings and cooking tools.",
+  inline: false
+},
+              {
+  name: "/emergency",
+  value: "Perform real-time emergency surgeries with critical patients, multiple complications, difficulty levels and optional practice mode.",
   inline: false
 },
 {
@@ -236,6 +245,12 @@ if (
 ) {
   return await examination.handleButton(interaction);
 }
+    if (
+  interaction.isButton() &&
+  interaction.customId.startsWith("emg:")
+) {
+  return await emergency.handleButton(interaction);
+}
 if (
   interaction.isStringSelectMenu() &&
   interaction.customId.startsWith("cookbook:")
@@ -271,11 +286,13 @@ client.on(Events.MessageCreate, async message => {
 client.on("messageDelete", async message => {
   await cook.handleMessageDelete(message);
   await examination.handleMessageDelete(message);
+  await emergency.handleMessageDelete(message);
 });
 
 client.on("messageDeleteBulk", async messages => {
   await cook.handleMessageDeleteBulk(messages);
   await examination.handleMessageDeleteBulk(messages);
+  await emergency.handleMessageDeleteBulk(messages);
 });
 client.on("error", console.error);
 
