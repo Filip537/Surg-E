@@ -2567,3 +2567,22 @@ module.exports = {
   handleButton,
   autocomplete
 };
+  const choices = DIAGNOSES
+    .filter(d => normalize(d.name).includes(focused))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 25)
+    .map(d => ({
+      name: d.name,
+      value: d.name
+    }));
+
+  await interaction.respond(choices);
+}
+
+module.exports = {
+  start,
+  execute,
+  scan,
+  handleButton,
+  autocomplete
+};
