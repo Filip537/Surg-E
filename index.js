@@ -9,7 +9,7 @@ const {
 } = require("discord.js");
 
 const surgery = require("./feature/surgery.js");
-
+const surgguide = require("./feature/surgguide.js");
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds
@@ -35,7 +35,8 @@ client.on(Events.InteractionCreate, async interaction => {
 
         case "malady":
           return await surgery.scan(interaction);
-
+case "surgguide":
+  return await surgguide.execute(interaction);
         case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
@@ -57,6 +58,11 @@ client.on(Events.InteractionCreate, async interaction => {
                 value: "Scan a user to check their current maladies.",
                 inline: false
               },
+              {
+  name: "/surgguide",
+  value: "View step-by-step treatment guides for all Growtopia maladies.",
+  inline: false
+},
               {
                 name: "/help",
                 value: "Display all available commands and their features.",
