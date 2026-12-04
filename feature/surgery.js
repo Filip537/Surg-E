@@ -1612,7 +1612,6 @@ function advanceTurn(
 // ==========================================
 
 function skillFailRate(p) {
-function skillFailRate(p) {
   const base =
     CONFIG.baseSkillFail +
     (100 - CONFIG.surgeonSkill) * 0.0015;
