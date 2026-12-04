@@ -1617,8 +1617,8 @@ function surgerySVG(p) {
         y="${baseline}"
         fill="${color}"
         font-size="${size}"
-        font-weight="${weight}"
-font-family="GrowBold, sans-serif"
+font-weight="normal"
+font-family="GROBOLD"
       >${escapeXML(text)}</text>
     `);
   }
@@ -1629,8 +1629,8 @@ font-family="GrowBold, sans-serif"
         x="${x}"
         y="${y}"
         font-size="26"
-        font-weight="600"
-font-family="GrowBold, sans-serif"
+font-weight="normal"
+font-family="GROBOLD"
       >
         <tspan fill="${COLORS.white}">
           ${escapeXML(label)}:
