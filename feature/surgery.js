@@ -3687,12 +3687,8 @@ module.exports = {
   handleMaladyMessage,
   adminCure,
   displayMaladies,
-
   examEngine: {
     diagnoses: DIAGNOSES,
-    EMOJIS,
-    CONDITIONS,
-    TOOL_ROWS,
     createPatient,
     applyTool,
     canUse,
