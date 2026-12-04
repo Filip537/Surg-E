@@ -366,9 +366,13 @@ function normalize(text) {
 }
 
 function findDiagnosis(value) {
-  const input = normalize(value);
+  let input = normalize(value);
 
   if (!input) return null;
+
+  if (input === "heartbroken") {
+    input = "brokenheart";
+  }
 
   const exact = DIAGNOSES.find(
     d => normalize(d.name) === input
@@ -377,7 +381,7 @@ function findDiagnosis(value) {
   if (exact) return exact;
 
   const matches = DIAGNOSES.filter(
-    d => normalize(d.name).startsWith(input)
+    d => normalize(d.name).includes(input)
   );
 
   return matches.length === 1 ? matches[0] : null;
@@ -446,7 +450,7 @@ for (const [key, record] of Object.entries(maladies)) {
   if (
     record &&
     !record.cured &&
-    ["Grumbleteeth", "Torn Punching Muscle"].includes(record.name) &&
+ADMIN_MALADIES.includes(record.name) &&
     (
 ![
   "1412474556077051965",
@@ -563,7 +567,8 @@ const maladyWarningTimes = new Map();
 
 const ADMIN_MALADIES = [
   "Grumbleteeth",
-  "Torn Punching Muscle"
+  "Torn Punching Muscle",
+  "Broken Heart"
 ];
 
 async function setMalady(interaction) {
@@ -698,7 +703,14 @@ async function setMalady(interaction) {
       `Everything they try to say comes out as unintelligible mumbling.\n\n` +
       `Doctors, grab your surgical tools! This patient needs immediate treatment.\n` +
       `Use \`/surgery user:\` to cure them.`;
-  } else {
+} else if (selected === "Broken Heart") {
+  announcement =
+    `## Malady Outbreak!\n` +
+    `<@${target.id}> has developed **Broken Heart**!\n\n` +
+    `Unfortunately, love was not on their side today.\n` +
+    `They desperately need some love, attention and a qualified surgeon!\n\n` +
+    `Use \`/surgery user:\` to mend their broken heart.`;
+} else {
     announcement =
       `## Malady Outbreak!\n` +
       `<@${target.id}> has developed **Torn Punching Muscle**!\n\n` +
@@ -817,6 +829,16 @@ async function handleMaladyMessage(message) {
     return;
   }
 
+  if (record.name === "Broken Heart") {
+  await message.reply({
+    content: "Your heart is broken! You need some love. Someone give this poor soul a hug before it's too late!",
+    allowedMentions: {
+      repliedUser: false
+    }
+  }).catch(console.error);
+
+  return;
+}
   const now = message.createdTimestamp;
   const previous = maladyMessageTimes.get(key);
 
@@ -3012,9 +3034,13 @@ cleanupTimer.unref();
 // ==========================================
 
 async function autocomplete(interaction) {
-  const focused = normalize(
-    interaction.options.getFocused()
-  );
+let focused = normalize(
+  interaction.options.getFocused()
+);
+
+if (focused === "heartbroken") {
+  focused = "brokenheart";
+}
 
   const choices = DIAGNOSES
     .filter(d => normalize(d.name).includes(focused))
