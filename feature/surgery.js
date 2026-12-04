@@ -852,6 +852,97 @@ function start() {
 // MALADY SCANNER
 // ==========================================
 
+async function displayMaladies(interaction) {
+  if (!interaction.guildId) {
+    return interaction.reply({
+      content: "Use this command in a server.",
+      ephemeral: true
+    });
+  }
+
+  const patients = Object.entries(maladies)
+    .filter(([key, record]) =>
+      key.startsWith(`${interaction.guildId}:`) &&
+      record &&
+      !record.cured
+    )
+    .map(([key, record]) => ({
+      userId: key.split(":")[1],
+      ...record
+    }))
+    .sort((a, b) => a.infectedAt - b.infectedAt);
+
+  const avatar = interaction.client.user.displayAvatarURL({
+    size: 256
+  });
+
+  if (!patients.length) {
+    const embed = new EmbedBuilder()
+      .setColor("#57F287")
+      .setTitle("Active Maladies")
+      .setThumbnail(avatar)
+      .setDescription(
+        "There are currently no infected members.\n\n" +
+        "Everyone is healthy!"
+      )
+      .setFooter({
+        text: "Total patients: 0"
+      })
+      .setTimestamp();
+
+    return interaction.reply({
+      embeds: [embed],
+      allowedMentions: { parse: [] }
+    });
+  }
+
+  const pages = [];
+
+  for (let i = 0; i < patients.length; i += 15) {
+    pages.push(patients.slice(i, i + 15));
+  }
+
+  for (let i = 0; i < pages.length; i++) {
+    const description = pages[i]
+      .map((patient, index) => {
+        const infectedAt = patient.infectedAt
+          ? `<t:${Math.floor(patient.infectedAt / 1000)}:R>`
+          : "Unknown";
+
+        return (
+          `**${i * 15 + index + 1}.** <@${patient.userId}>\n` +
+          `Malady: **${patient.name}**\n` +
+          `Infected: ${infectedAt}`
+        );
+      })
+      .join("\n\n");
+
+    const embed = new EmbedBuilder()
+      .setColor("#ED4245")
+      .setTitle("Active Maladies")
+      .setThumbnail(avatar)
+      .setDescription(
+        `**Total infected members: ${patients.length}**\n\n` +
+        description +
+        "\n\nUse `/surgery user:` to treat a patient."
+      )
+      .setFooter({
+        text: `Surg-E • Page ${i + 1}/${pages.length}`
+      })
+      .setTimestamp();
+
+    const payload = {
+      embeds: [embed],
+      allowedMentions: { parse: [] }
+    };
+
+    if (i === 0) {
+      await interaction.reply(payload);
+    } else {
+      await interaction.followUp(payload);
+    }
+  }
+}
 async function scan(interaction) {
   if (!interaction.guildId) {
     return interaction.reply({
@@ -2915,5 +3006,6 @@ module.exports = {
   autocomplete,
   setMalady,
   handleMaladyMessage,
-  adminCure
+  adminCure,
+  displayMaladies
 };
