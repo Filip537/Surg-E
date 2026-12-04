@@ -421,7 +421,28 @@ function loadMaladies() {
     throw new Error("Invalid malady database.");
   }
 
-  maladies = data;
+maladies = data;
+
+let changed = false;
+
+for (const [key, record] of Object.entries(maladies)) {
+  if (
+    record &&
+    !record.cured &&
+    ["Grumbleteeth", "Torn Punching Muscle"].includes(record.name) &&
+    (
+      record.infectedBy !== "1412474556077051965" ||
+      record.enforced !== true
+    )
+  ) {
+    delete maladies[key];
+    changed = true;
+  }
+}
+
+if (changed) {
+  saveMaladies();
+}
 }
 
 function saveMaladies() {
@@ -528,10 +549,10 @@ const ADMIN_MALADIES = [
 async function setMalady(interaction) {
   if (
     !interaction.guildId ||
-    !interaction.memberPermissions?.has("Administrator")
+    interaction.user.id !== "1412474556077051965"
   ) {
     return interaction.reply({
-      content: "Only administrators can use this command.",
+      content: "You are not authorized to use this command.",
       ephemeral: true
     });
   }
