@@ -37,6 +37,73 @@ const commands = [
     .setRequired(false)
     .setAutocomplete(true)
 ),
+  new SlashCommandBuilder()
+
+  .setName("surgtournament")
+
+  .setDescription("Host a competitive surgery tournament.")
+
+  .setDMPermission(false)
+
+  .addChannelOption(option =>
+
+    option
+
+      .setName("channel")
+
+      .setDescription("Select the tournament channel.")
+
+      .setRequired(true)
+
+      .addChannelTypes(0, 5)
+
+  )
+
+  .addIntegerOption(option =>
+
+    option
+
+      .setName("players")
+
+      .setDescription("Select the maximum number of participants.")
+
+      .setRequired(false)
+
+      .addChoices(
+
+        { name: "4 Players", value: 4 },
+
+        { name: "8 Players", value: 8 },
+
+        { name: "16 Players", value: 16 }
+
+      )
+
+  )
+
+  .addStringOption(option =>
+
+    option
+
+      .setName("difficulty")
+
+      .setDescription("Select the tournament difficulty.")
+
+      .setRequired(false)
+
+      .addChoices(
+
+        { name: "Normal", value: "normal" },
+
+        { name: "Hard", value: "hard" },
+
+        { name: "Challenging", value: "challenging" },
+
+        { name: "Progressive", value: "progressive" }
+
+      )
+
+  ),
 new SlashCommandBuilder()
   .setName("emergency")
   .setDescription("Perform real-time emergency surgery.")
