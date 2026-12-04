@@ -431,7 +431,10 @@ for (const [key, record] of Object.entries(maladies)) {
     !record.cured &&
     ["Grumbleteeth", "Torn Punching Muscle"].includes(record.name) &&
     (
-      record.infectedBy !== "1412474556077051965" ||
+![
+  "1412474556077051965",
+  "1108921222030426172"
+].includes(record.infectedBy) ||
       record.enforced !== true
     )
   ) {
@@ -549,14 +552,16 @@ const ADMIN_MALADIES = [
 async function setMalady(interaction) {
   if (
     !interaction.guildId ||
-    interaction.user.id !== "1412474556077051965"
+    ![
+      "1412474556077051965",
+      "1108921222030426172"
+    ].includes(interaction.user.id)
   ) {
     return interaction.reply({
       content: "You are not authorized to use this command.",
       ephemeral: true
     });
   }
-
   const target = interaction.options.getUser("user", true);
   const selected = interaction.options.getString("malady", true);
 
