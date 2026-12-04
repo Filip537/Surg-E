@@ -38,6 +38,21 @@ const commands = [
     .setAutocomplete(true)
 ),
 
+  {
+  name: "cure",
+  description: "Instantly cure a member's active malady.",
+  default_member_permissions: "8",
+  dm_permission: false,
+  options: [
+    {
+      name: "user",
+      description: "Select the member you want to cure.",
+      type: 6,
+      required: true
+    }
+  ]
+},
+
 new SlashCommandBuilder()
   .setName("surgguide")
   .setDescription("View a step-by-step Growtopia surgery guide")
