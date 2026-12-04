@@ -3271,13 +3271,43 @@ async function execute(interaction) {
 
   const existing = sessions.get(userId);
 
-  if (isActive(existing)) {
+if (isActive(existing)) {
+  if (existing.busy) {
+    return interaction.reply({
+      content: "Your surgery is currently being updated. Please try again.",
+      ephemeral: true
+    });
+  }
+
+  let deleted = false;
+
+  if (existing.channelId && existing.messageId) {
+    try {
+      const channel = await interaction.client.channels.fetch(
+        existing.channelId
+      );
+
+      await channel.messages.fetch({
+        message: existing.messageId,
+        force: true
+      });
+    } catch (error) {
+      if (Number(error.code) === 10008 ||
+          Number(error.code) === 10003) {
+        deleted = true;
+      }
+    }
+  }
+
+  if (deleted && sessions.get(userId) === existing && !existing.busy) {
+    sessions.delete(userId);
+  } else {
     return interaction.reply({
       content: "You already have an active surgery.",
       ephemeral: true
     });
   }
-
+}
   let record = null;
 
   if (target) {
@@ -3473,7 +3503,10 @@ async function handleButton(interaction) {
     }
 
     if (!canUse(patient, tool)) {
-      await updatePanel(interaction, patient);
+const surgeryMessage = await updatePanel(interaction, patient);
+
+patient.messageId = surgeryMessage.id;
+patient.channelId = surgeryMessage.channelId;
       return;
     }
 
@@ -3522,7 +3555,10 @@ if (cureCommitted) {
 
     // UPDATE THE SAME MESSAGE
 
-    await updatePanel(interaction, patient);
+const surgeryMessage = await updatePanel(interaction, next);
+
+next.messageId = surgeryMessage.id;
+next.channelId = surgeryMessage.channelId;
 
   } catch (error) {
     if (previousState && !cureCommitted) {
