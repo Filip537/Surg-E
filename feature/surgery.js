@@ -2743,7 +2743,21 @@ async function updatePanel(interaction, p) {
   });
 
   const common = {
-    content: null,
+content: p.training
+  ? p.finished
+    ? p.success
+      ? `## Training Completed!\n` +
+        `**Diagnosis:** ${p.diagnosis}\n\n` +
+        `Excellent work, Doctor! Do you remember everything you've learned?\n\n` +
+        `Are you ready to perform the same surgery without guidance?`
+      : `## Training Incomplete\n` +
+        `Don't give up, Doctor! Repeat the training to improve your skills.`
+    : `## Surg-E Training\n` +
+      `**Diagnosis:** ${p.diagnosis}\n` +
+      `**Step ${p.turns + 1}:** ${getTrainingStep(p).label}\n\n` +
+      `${getTrainingStep(p).reason}\n\n` +
+      `Select the highlighted green tool below.`
+  : null,
     components: buildButtons(p),
     allowedMentions: {
       parse: []
@@ -2827,7 +2841,9 @@ async function execute(interaction) {
   const guildId = interaction.guildId;
 
   const target =
-    interaction.options.getUser("user");
+  interaction.commandName === "train-e"
+    ? null
+    : interaction.options.getUser("user");
 
   const selectedMalady =
     interaction.options.getString("malady");
@@ -2918,6 +2934,15 @@ async function execute(interaction) {
       selectedMalady
     );
 
+    patient.training =
+  interaction.commandName === "train-e";
+
+patient.trainingExam = false;
+
+if (patient.training) {
+  patient.feedback =
+    "Welcome, Doctor! Follow the recommended tools to complete your training.";
+}
     patient.busy = true;
 
     sessions.set(userId, patient);
@@ -3028,15 +3053,24 @@ async function handleButton(interaction) {
     // RESTART SURGERY
 
     if (restarting && patient.finished) {
-      const next = createPatient(
-        userId,
-        interaction.user.username,
-        patient.guildId,
-        null,
-        null,
-        patient.selectedMalady
-      );
+  const next = createPatient(
+    userId,
+    interaction.user.username,
+    patient.guildId,
+    null,
+    null,
+    patient.training || patient.trainingExam
+      ? patient.diagnosis
+      : patient.selectedMalady
+  );
 
+  next.training =
+    Boolean(patient.training) &&
+    parts[3] !== "exam";
+
+  next.trainingExam =
+    Boolean(patient.trainingExam) ||
+    (patient.training && parts[3] === "exam");
       next.busy = true;
 
       sessions.set(userId, next);
@@ -3062,7 +3096,20 @@ async function handleButton(interaction) {
 
     // APPLY SURGICAL TOOL
 
-    applyTool(patient, tool);
+if (
+  patient.training &&
+  tool !== "cancel" &&
+  tool !== getTrainingStep(patient).tool
+) {
+  patient.feedback =
+    "Not quite, Doctor! " +
+    getTrainingStep(patient).reason;
+
+  await updatePanel(interaction, patient);
+  return;
+}
+
+applyTool(patient, tool);
 
     patient.updatedAt = Date.now();
 
