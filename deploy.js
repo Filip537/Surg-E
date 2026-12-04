@@ -33,14 +33,9 @@ const commands = [
     .addStringOption(option =>
       option
         .setName("malady")
-        .setDescription("Select a malady to practice")
+        .setDescription("Select a diagnosis to practice")
         .setRequired(false)
-        .addChoices(
-          ...maladies.map(name => ({
-            name,
-            value: name
-          }))
-        )
+        .setAutocomplete(true)
     ),
 
 new SlashCommandBuilder()
