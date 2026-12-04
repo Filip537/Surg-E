@@ -1477,12 +1477,7 @@ function finish(p, success, reason) {
     !p.practice
   ) {
     try {
-      require("./examination.js").recordSurgery(
-        p.guildId,
-        p.userId,
-        success,
-        p.diagnosis
-      );
+require("./examination.js").recordSurgery(p);
     } catch (error) {
       console.error(
         "[SURGERY STATISTICS]",
@@ -3693,8 +3688,8 @@ module.exports = {
   adminCure,
   displayMaladies,
 
-  engine: {
-    DIAGNOSES,
+  examEngine: {
+    diagnoses: DIAGNOSES,
     EMOJIS,
     CONDITIONS,
     TOOL_ROWS,
