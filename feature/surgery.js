@@ -218,9 +218,8 @@ const NORMAL_DIAGNOSES = [
     dirt: 3,
     visibility: 40
   },
-  ,
-{
-  name: "Systemic Collapse (Challenging)",
+  {
+    name: "Systemic Collapse (Challenging)",
   cuts: 7,
   blood: 65,
   broken: 4,
@@ -608,7 +607,9 @@ function createPatient(
       normalize(selectedMalady)
   );
 } else {
-  diagnosis = pick(NORMAL_DIAGNOSES);
+diagnosis = pick(
+  NORMAL_DIAGNOSES.filter(d => !d.challenging)
+);
 }
 
   if (!diagnosis) {
@@ -2274,7 +2275,7 @@ async function execute(interaction) {
 )
   ) {
     return interaction.reply({
-      content: ""You cannot select a diagnosis while treating another member.",",
+content: "Invalid diagnosis selected.",
       ephemeral: true
     });
   }
@@ -2542,9 +2543,27 @@ cleanupTimer.unref();
 // EXPORTS
 // ==========================================
 
+async function autocomplete(interaction) {
+  const focused = normalize(
+    interaction.options.getFocused()
+  );
+
+  const choices = DIAGNOSES
+    .filter(d => normalize(d.name).includes(focused))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 25)
+    .map(d => ({
+      name: d.name,
+      value: d.name
+    }));
+
+  await interaction.respond(choices);
+}
+
 module.exports = {
   start,
   execute,
   scan,
-  handleButton
+  handleButton,
+  autocomplete
 };
