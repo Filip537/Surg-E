@@ -63,7 +63,10 @@ if (
 }
 
     if (interaction.isAutocomplete()) {
-      if (interaction.commandName === "surgery") {
+if (
+  interaction.commandName === "surgery" ||
+  interaction.commandName === "train-e"
+) {
         await surgery.autocomplete(interaction);
       }
 
@@ -72,8 +75,9 @@ if (
 
     if (interaction.isChatInputCommand()) {
       switch (interaction.commandName) {
-        case "surgery":
-          return await surgery.execute(interaction);
+case "train-e":
+case "surgery":
+  return await surgery.execute(interaction);
 
         case "malady":
           return await surgery.scan(interaction);
@@ -109,6 +113,11 @@ case "help": {
                 value: "Scan a user to check their current maladies.",
                 inline: false
               },
+              {
+  name: "/train-e",
+  value: "Practice surgery with interactive step-by-step guidance.",
+  inline: false
+},
               {
   name: "/surgguide",
   value: "View step-by-step treatment guides for all Growtopia maladies.",
