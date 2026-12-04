@@ -3364,7 +3364,10 @@ if (patient.training) {
 
     await interaction.deferReply();
 
-    await updatePanel(interaction, patient);
+const surgeryMessage = await updatePanel(interaction, patient);
+
+patient.messageId = surgeryMessage.id;
+patient.channelId = surgeryMessage.channelId;
 
   } catch (error) {
     sessions.delete(userId);
@@ -3491,7 +3494,10 @@ async function handleButton(interaction) {
       sessions.set(userId, next);
 
       try {
-        await updatePanel(interaction, next);
+const surgeryMessage = await updatePanel(interaction, next);
+
+next.messageId = surgeryMessage.id;
+next.channelId = surgeryMessage.channelId;
       } catch (error) {
         sessions.set(userId, patient);
         throw error;
@@ -3555,11 +3561,7 @@ if (cureCommitted) {
 
     // UPDATE THE SAME MESSAGE
 
-const surgeryMessage = await updatePanel(interaction, next);
-
-next.messageId = surgeryMessage.id;
-next.channelId = surgeryMessage.channelId;
-
+await updatePanel(interaction, patient);
   } catch (error) {
     if (previousState && !cureCommitted) {
       Object.assign(patient, previousState);
