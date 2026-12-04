@@ -118,7 +118,6 @@ new SlashCommandBuilder()
   new SlashCommandBuilder()
   .setName("setmalady")
   .setDescription("Infect a member with a malady")
-  .setDefaultMemberPermissions(8n)
   .setDMPermission(false)
   .addUserOption(option =>
     option
