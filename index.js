@@ -12,7 +12,8 @@ const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
 const client = new Client({
   intents: [
-    GatewayIntentBits.Guilds
+GatewayIntentBits.Guilds,
+GatewayIntentBits.GuildMessages
   ]
 });
 
@@ -28,6 +29,13 @@ client.once(Events.ClientReady, readyClient => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
+    if (interaction.isAutocomplete()) {
+  if (interaction.commandName === "surgery") {
+    await surgery.autocomplete(interaction);
+  }
+
+  return;
+}
     if (interaction.isChatInputCommand()) {
       switch (interaction.commandName) {
         case "surgery":
@@ -37,6 +45,8 @@ client.on(Events.InteractionCreate, async interaction => {
           return await surgery.scan(interaction);
 case "surgguide":
   return await surgguide.execute(interaction);
+          case "setmalady":
+  return await surgery.setMalady(interaction);
         case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
@@ -105,7 +115,13 @@ case "surgguide":
     }
   }
 });
-
+client.on(Events.MessageCreate, async message => {
+  try {
+    await surgery.handleMaladyMessage(message);
+  } catch (error) {
+    console.error("[MALADY MESSAGE]", error);
+  }
+});
 client.on("error", console.error);
 
 process.on("unhandledRejection", console.error);
