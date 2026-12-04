@@ -130,16 +130,20 @@ new SlashCommandBuilder()
       .setName("malady")
       .setDescription("Select the malady")
       .setRequired(true)
-      .addChoices(
-        {
-          name: "Grumbleteeth",
-          value: "Grumbleteeth"
-        },
-        {
-          name: "Torn Punching Muscle",
-          value: "Torn Punching Muscle"
-        }
-      )
+.addChoices(
+  {
+    name: "Grumbleteeth",
+    value: "Grumbleteeth"
+  },
+  {
+    name: "Torn Punching Muscle",
+    value: "Torn Punching Muscle"
+  },
+  {
+    name: "Broken Heart",
+    value: "Broken Heart"
+  }
+)
   ),
   new SlashCommandBuilder()
     .setName("malady")
