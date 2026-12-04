@@ -10,6 +10,7 @@ const {
 
 const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
+const cook = require("./feature/cook.js");
 const client = new Client({
   intents: [
 GatewayIntentBits.Guilds,
@@ -28,6 +29,12 @@ client.once(Events.ClientReady, readyClient => {
 });
 
 client.on(Events.InteractionCreate, async interaction => {
+  if (
+    interaction.isAutocomplete() &&
+    ["cook", "cookbook"].includes(interaction.commandName)
+) {
+    return await cook.autocomplete(interaction);
+}
   try {
     const SURGERY_CHANNEL = "1578281741343522826";
 
@@ -74,6 +81,11 @@ if (
     }
 
     if (interaction.isChatInputCommand()) {
+      if (
+    ["cook", "cookbook"].includes(interaction.commandName)
+) {
+    return await cook.execute(interaction);
+}
       switch (interaction.commandName) {
 case "train-e":
 case "surgery":
