@@ -31,8 +31,27 @@ const FIST_FILE = path.join(
   __dirname,
   "..",
   "images",
-  "fist-192x192.png"
+  "fist.png"
 );
+
+const WEATHER_FILE = path.join(
+  __dirname,
+  "..",
+  "images",
+  "snowy.jpeg"
+);
+
+let weatherBase64 = null;
+
+function getWeatherBackground() {
+  if (!weatherBase64 && fs.existsSync(WEATHER_FILE)) {
+    weatherBase64 = fs
+      .readFileSync(WEATHER_FILE)
+      .toString("base64");
+  }
+
+  return weatherBase64;
+}
 
 const sessions = new Map();
 
@@ -1599,7 +1618,7 @@ function surgerySVG(p) {
         fill="${color}"
         font-size="${size}"
         font-weight="${weight}"
-        font-family="DejaVu Sans, sans-serif"
+font-family="GrowBold, sans-serif"
       >${escapeXML(text)}</text>
     `);
   }
@@ -1611,7 +1630,7 @@ function surgerySVG(p) {
         y="${y}"
         font-size="26"
         font-weight="600"
-        font-family="DejaVu Sans, sans-serif"
+font-family="GrowBold, sans-serif"
       >
         <tspan fill="${COLORS.white}">
           ${escapeXML(label)}:
@@ -1811,7 +1830,8 @@ function surgerySVG(p) {
     20
   );
 
-  const height = y + 28;
+    const height = y + 28;
+  const weather = getWeatherBackground();
 
   return `
     <svg
@@ -1822,59 +1842,60 @@ function surgerySVG(p) {
       viewBox="0 0 ${width} ${height}"
     >
       <defs>
+        <clipPath id="panelClip">
+          <rect
+            x="3"
+            y="3"
+            width="${width - 6}"
+            height="${height - 6}"
+            rx="5"
+          />
+        </clipPath>
+
         <linearGradient
-          id="background"
-          x1="0"
-          y1="0"
-          x2="0"
-          y2="1"
+          id="blueOverlay"
+          x1="0%"
+          y1="0%"
+          x2="0%"
+          y2="100%"
         >
           <stop
             offset="0%"
-            stop-color="#32758E"
+            stop-color="#245F7B"
+            stop-opacity="0.72"
           />
           <stop
             offset="100%"
-            stop-color="#20546F"
+            stop-color="#123E58"
+            stop-opacity="0.82"
           />
         </linearGradient>
-
-        <pattern
-          id="robots"
-          width="105"
-          height="105"
-          patternUnits="userSpaceOnUse"
-        >
-          <g fill="#B7D8E5" opacity="0.075">
-            <rect
-              x="35" y="9"
-              width="35" height="29"
-              rx="3"
-            />
-            <rect
-              x="26" y="42"
-              width="53" height="38"
-              rx="3"
-            />
-            <rect
-              x="12" y="44"
-              width="10" height="30"
-            />
-            <rect
-              x="83" y="44"
-              width="10" height="30"
-            />
-            <rect
-              x="31" y="84"
-              width="15" height="15"
-            />
-            <rect
-              x="59" y="84"
-              width="15" height="15"
-            />
-          </g>
-        </pattern>
       </defs>
+
+      <g clip-path="url(#panelClip)">
+        <rect
+          width="${width}"
+          height="${height}"
+          fill="#245F7B"
+        />
+
+        ${weather ? `
+          <image
+            x="0"
+            y="0"
+            width="${width}"
+            height="${height}"
+            preserveAspectRatio="xMidYMid slice"
+            xlink:href="data:image/jpeg;base64,${weather}"
+          />
+        ` : ""}
+
+        <rect
+          width="${width}"
+          height="${height}"
+          fill="url(#blueOverlay)"
+        />
+      </g>
 
       <rect
         x="3"
@@ -1882,24 +1903,15 @@ function surgerySVG(p) {
         width="${width - 6}"
         height="${height - 6}"
         rx="5"
-        fill="url(#background)"
+        fill="none"
         stroke="${COLORS.border}"
         stroke-width="4"
-      />
-
-      <rect
-        x="8"
-        y="8"
-        width="${width - 16}"
-        height="${height - 16}"
-        fill="url(#robots)"
       />
 
       ${elements.join("")}
     </svg>
   `;
 }
-
 async function renderSurgeryImage(p) {
   return sharp(
     Buffer.from(surgerySVG(p))
