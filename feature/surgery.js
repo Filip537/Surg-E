@@ -648,6 +648,7 @@ function createPatient(
 
     temp: diagnosis.temp ?? 98.6,
     fever: diagnosis.fever || 0,
+        antibioticTurns: 0,
 
     dirt: diagnosis.dirt || 0,
     visibility: diagnosis.visibility ?? 100,
@@ -788,6 +789,14 @@ function visibilityStatus(p) {
 }
 
 function feverStatus(p) {
+  if (p.antibioticTurns > 0) {
+    if (p.temp > 98.6) {
+      return "Patient's fever is going down.";
+    }
+
+    return "Patient's temperature is stable.";
+  }
+
   if (p.fever >= 0.8) {
     return "Patient's fever is climbing rapidly!";
   }
@@ -806,7 +815,6 @@ function feverStatus(p) {
 
   return "Patient's temperature is stable.";
 }
-
 // ==========================================
 // TOOL AVAILABILITY
 // ==========================================
@@ -1090,7 +1098,21 @@ function advanceTurn(
     }
   }
 
-  if (p.fever > 0) {
+    if (tool === "antibiotics" && worked) {
+    p.antibioticTurns = 3;
+  } else if (p.antibioticTurns > 0) {
+    const resistant =
+      p.condition === "Antibiotic Resistant";
+
+    const reduction = resistant ? 0.4 : 0.8;
+
+    p.temp = Math.max(
+      98.6,
+      p.temp - reduction
+    );
+
+    p.antibioticTurns--;
+  } else if (p.fever > 0) {
     p.temp += p.fever;
   }
 
@@ -1341,7 +1363,7 @@ function applyTool(p, tool) {
 
       break;
 
-    case "antibiotics": {
+        case "antibiotics": {
       const resistant =
         p.condition === "Antibiotic Resistant";
 
@@ -1354,6 +1376,8 @@ function applyTool(p, tool) {
         98.6,
         p.temp - (resistant ? 0.8 : 1.8)
       );
+
+      p.antibioticTurns = 3;
 
       p.feedback =
         "You administered antibiotics.";
