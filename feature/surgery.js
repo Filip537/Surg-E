@@ -2971,21 +2971,7 @@ async function updatePanel(interaction, p) {
   });
 
   const common = {
-content: p.training
-  ? p.finished
-    ? p.success
-      ? `## Training Completed!\n` +
-        `**Diagnosis:** ${p.diagnosis}\n\n` +
-        `Excellent work, Doctor! Do you remember everything you've learned?\n\n` +
-        `Are you ready to perform the same surgery without guidance?`
-      : `## Training Incomplete\n` +
-        `Don't give up, Doctor! Repeat the training to improve your skills.`
-    : `## Surg-E Training\n` +
-      `**Diagnosis:** ${p.diagnosis}\n` +
-      `**Step ${p.turns + 1}:** ${getTrainingStep(p).label}\n\n` +
-      `${getTrainingStep(p).reason}\n\n` +
-      `Select the highlighted green tool below.`
-  : null,
+content: null,
     components: buildButtons(p),
     allowedMentions: {
       parse: []
@@ -3044,6 +3030,7 @@ function isActive(p) {
   return p && (
     p.busy ||
     (
+      
       !p.finished &&
       Date.now() - p.updatedAt <
         CONFIG.sessionTimeout
