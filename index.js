@@ -29,13 +29,31 @@ client.once(Events.ClientReady, readyClient => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
-    if (interaction.isAutocomplete()) {
-  if (interaction.commandName === "surgery") {
-    await surgery.autocomplete(interaction);
-  }
+    const SURGERY_CHANNEL = "1578281741343522826";
 
-  return;
-}
+    if (interaction.channelId !== SURGERY_CHANNEL) {
+      if (interaction.isAutocomplete()) {
+        return await interaction.respond([]);
+      }
+
+      if (interaction.isChatInputCommand() || interaction.isButton()) {
+        return await interaction.reply({
+          content: `Please use Surg-E commands in <#${SURGERY_CHANNEL}>.`,
+          ephemeral: true
+        });
+      }
+
+      return;
+    }
+
+    if (interaction.isAutocomplete()) {
+      if (interaction.commandName === "surgery") {
+        await surgery.autocomplete(interaction);
+      }
+
+      return;
+    }
+
     if (interaction.isChatInputCommand()) {
       switch (interaction.commandName) {
         case "surgery":
