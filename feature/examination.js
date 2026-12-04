@@ -2864,17 +2864,14 @@ function getPracticalButtons(session) {
         const button =
           ButtonBuilder.from(data);
 
-        if (tool === "cancel") {
-          return button
-            .setCustomId(
-              `exam:skip:${session.id}:${session.revision}`
-            )
-            .setLabel("Skip Patient")
-            .setEmoji(null)
-            .setStyle(
-              ButtonStyle.Danger
-            );
-        }
+if (tool === "cancel") {
+  return new ButtonBuilder()
+    .setCustomId(
+      `exam:skip:${session.id}:${session.revision}`
+    )
+    .setLabel("Skip Patient")
+    .setStyle(ButtonStyle.Danger);
+}
 
         return button.setCustomId(
           `exam:tool:${session.id}:${session.revision}:${tool}`
@@ -3844,40 +3841,57 @@ async function surgeon(interaction) {
 }
 
 async function certificate(interaction) {
-  if (!interaction.guildId) {
-    return interaction.reply({
-      content:
-        "This command can only be used in a server.",
-      ephemeral: true
-    });
-  }
+  try {
+    if (!interaction.guildId) {
+      return interaction.reply({
+        content: "This command can only be used in a server.",
+        ephemeral: true
+      });
+    }
 
-  const user =
-    interaction.options.getUser("user") ||
-    interaction.user;
+    await interaction.deferReply();
 
-  const record = getRecord(
-    interaction.guildId,
-    user.id
-  );
+    const user =
+      interaction.options.getUser("user") ||
+      interaction.user;
 
-  await interaction.deferReply();
+    const record = getRecord(
+      interaction.guildId,
+      user.id
+    );
 
-  const buffer =
-    await renderCertificate(
+    const buffer = await renderCertificate(
       user.username,
       record
     );
 
-  return interaction.editReply(
-    await createImagePayload(
-      buffer,
-      [],
-      "medical-certificate.png"
-    )
-  );
-}
+    return await interaction.editReply({
+      content: null,
+      embeds: [],
+      files: [
+        new AttachmentBuilder(buffer, {
+          name: "medical-certificate.png"
+        })
+      ]
+    });
 
+  } catch (error) {
+    console.error("[CERTIFICATE ERROR]", error);
+
+    const payload = {
+      content: "Unable to display the medical certificate. Please try again."
+    };
+
+    if (interaction.deferred || interaction.replied) {
+      return interaction.editReply(payload).catch(console.error);
+    }
+
+    return interaction.reply({
+      ...payload,
+      ephemeral: true
+    }).catch(console.error);
+  }
+}
 async function history(interaction) {
   if (!interaction.guildId) {
     return interaction.reply({
