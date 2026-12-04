@@ -12,6 +12,7 @@ const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
 const cook = require("./feature/cook.js");
 const examination = require("./feature/examination.js");
+const emergency = require("./feature/emergency.js");
 const client = new Client({
   intents: [
 GatewayIntentBits.Guilds,
