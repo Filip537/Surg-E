@@ -1293,11 +1293,10 @@ function canUse(p, tool) {
       );
 
     case "splint":
-      return (
-        p.ultrasound &&
-        p.broken > 0 &&
-        (!tough || p.incisions >= 2)
-      );
+  return (
+    p.ultrasound &&
+    p.broken > 0
+  );
 
     case "clamp":
       return p.incisions >= (tough ? 2 : 1);
