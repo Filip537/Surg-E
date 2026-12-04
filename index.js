@@ -1,0 +1,77 @@
+require("dotenv").config();
+
+const {
+  Client,
+  GatewayIntentBits,
+  Events,
+  ActivityType
+} = require("discord.js");
+
+const surgery = require("./feature/surgery.js");
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds
+  ]
+});
+
+client.once(Events.ClientReady, readyClient => {
+  surgery.start();
+
+  console.log(`${readyClient.user.tag} is online.`);
+
+  readyClient.user.setActivity("/surgery | GrowSurg", {
+    type: ActivityType.Playing
+  });
+});
+
+client.on(Events.InteractionCreate, async interaction => {
+  try {
+    if (interaction.isChatInputCommand()) {
+      switch (interaction.commandName) {
+        case "surgery":
+          return await surgery.execute(interaction);
+
+        case "malady":
+          return await surgery.scan(interaction);
+      }
+    }
+
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("surg:")
+    ) {
+      return await surgery.handleButton(interaction);
+    }
+
+  } catch (error) {
+    console.error(error);
+
+    if (!interaction.isRepliable()) return;
+
+    const payload = {
+      content: "An error occurred. Please try again.",
+      ephemeral: true
+    };
+
+    if (interaction.deferred || interaction.replied) {
+      await interaction.followUp(payload).catch(() => {});
+    } else {
+      await interaction.reply(payload).catch(() => {});
+    }
+  }
+});
+
+client.on("error", console.error);
+
+process.on("unhandledRejection", console.error);
+
+if (!process.env.TOKEN) {
+  console.error("Missing TOKEN in .env");
+  process.exit(1);
+}
+
+client.login(process.env.TOKEN).catch(error => {
+  console.error(error);
+  process.exit(1);
+});
