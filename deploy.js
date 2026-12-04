@@ -55,34 +55,45 @@ const commands = [
 
 ].map(command => command.toJSON());
 
-const rest = new REST({
-  version: "10"
-}).setToken(process.env.TOKEN);
-
 async function deploy() {
   try {
-    if (
-      !process.env.TOKEN ||
-      !process.env.CLIENT_ID ||
-      !process.env.GUILD_ID
-    ) {
-      throw new Error("Missing required .env variables.");
+    const { TOKEN, CLIENT_ID, GUILD_ID } = process.env;
+
+    if (!TOKEN || !CLIENT_ID) {
+      throw new Error("Missing TOKEN or CLIENT_ID in .env");
     }
 
-    await rest.put(
-      Routes.applicationGuildCommands(
-        process.env.CLIENT_ID,
-        process.env.GUILD_ID
-      ),
+    const rest = new REST({
+      version: "10"
+    }).setToken(TOKEN);
+
+    console.log("Registering global commands...");
+
+    const data = await rest.put(
+      Routes.applicationCommands(CLIENT_ID),
       { body: commands }
     );
 
     console.log(
-      `Successfully registered ${commands.length} commands.`
+      `Successfully registered ${data.length} global commands.`
     );
 
+    if (GUILD_ID) {
+      await rest.put(
+        Routes.applicationGuildCommands(
+          CLIENT_ID,
+          GUILD_ID
+        ),
+        { body: [] }
+      );
+
+      console.log("Removed old server-specific commands.");
+    }
+
+    console.log("Surg-E deployment completed.");
+
   } catch (error) {
-    console.error(error);
+    console.error("Deployment failed:", error);
     process.exitCode = 1;
   }
 }
