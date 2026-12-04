@@ -1,4 +1,3 @@
-
 const {
   EmbedBuilder,
   AttachmentBuilder,
@@ -9,16 +8,9 @@ const {
 
 const fs = require("fs");
 const path = require("path");
-const cheerio = require("cheerio");
+const sharp = require("sharp");
 const { randomUUID } = require("crypto");
-const gameStats = require("./gameStats.js");
-const {
-  startSurgeryPayment,
-  refundSurgeryPayment,
-  completeSurgeryPayment,
-  updateLevelRoles,
-  SURGERY_REWARDS
-} = require("./level.js");
+
 // ==========================================
 // CONFIGURATION
 // ==========================================
@@ -27,55 +19,45 @@ const CONFIG = {
   surgeonSkill: 100,
   baseSkillFail: 0.05,
   sessionTimeout: 15 * 60 * 1000,
-  syncInterval: 24 * 60 * 60 * 1000,
-  specialConditionChance: 0.15,
-  wikiAPI: "https://growtopiawiki.com/api.php"
+  specialConditionChance: 0.15
 };
 
-const DATA_FILE = path.join(
-  __dirname, "surgeryData.json"
-);
-
 const MALADY_FILE = path.join(
-  __dirname, "maladies.json"
+  __dirname,
+  "maladies.json"
 );
 
 const FIST_FILE = path.join(
-  __dirname, "..", "images", "fist-192x192.png"
+  __dirname,
+  "..",
+  "images",
+  "fist-192x192.png"
 );
 
 const sessions = new Map();
 
 let maladies = {};
-let syncRunning = false;
-let syncTimer = null;
-let fistBase64 = null;
+let started = false;
 
 // ==========================================
-// EMOJIS
+// SURGICAL TOOL EMOJIS
 // ==========================================
-
-const STATUS = {
-  green: "<:greenblock192x192:1575688199827759164>",
-  yellow: "<:yellowblock192x192:1575688203254505482>",
-  red: "<:redblock192x192:1575688206035320922>"
-};
 
 const EMOJIS = {
-  antiseptic: "1575685600361586809",
-  scalpel: "1575685597752983723",
-  fix: "1575685594955260068",
-  labkit: "1575685591624847491",
-  antibiotics: "1575685589154668564",
-  splint: "1575685586705064036",
-  clamp: "1575685583366258878",
-  sponge: "1575685486641422366",
-  transfusion: "1575685483676172419",
-  anesthetic: "1575685481062998123",
-  defibrillator: "1575685478575902851",
-  pins: "1575685474905882816",
-  stitches: "1575685471055642776",
-  ultrasound: "1575685467842543737"
+  antiseptic: "",
+  scalpel: "",
+  fix: "",
+  labkit: "",
+  antibiotics: "",
+  splint: "",
+  clamp: "",
+  sponge: "",
+  transfusion: "",
+  anesthetic: "",
+  defibrillator: "",
+  pins: "",
+  stitches: "",
+  ultrasound: ""
 };
 
 const COLORS = {
@@ -179,13 +161,11 @@ const NORMAL_DIAGNOSES = [
   },
   {
     name: "Herniated Disc",
-    aliases: ["Damaged spine"],
     cuts: 3,
     temp: 100
   },
   {
     name: "Broken Everything",
-    aliases: ["Run over by a truck"],
     cuts: 2,
     shattered: 4,
     bleeding: 1,
@@ -202,9 +182,6 @@ const NORMAL_DIAGNOSES = [
   },
   {
     name: "Serious Trauma",
-    aliases: [
-      "Serious Trauma with a punctured lung"
-    ],
     cuts: 2,
     broken: 2,
     shattered: 1,
@@ -317,12 +294,10 @@ const MALADY_DIAGNOSES = [
   isMalady: true
 }));
 
-const FALLBACK = [
+const DIAGNOSES = [
   ...NORMAL_DIAGNOSES,
   ...MALADY_DIAGNOSES
 ];
-
-let diagnoses = FALLBACK.map(d => ({ ...d }));
 
 const CONDITIONS = [
   "Tough Skin",
@@ -353,14 +328,7 @@ function limit(value, min, max) {
 function normalize(text) {
   return String(text || "")
     .toLowerCase()
-    .replace(/\(malady\)/gi, "")
     .replace(/[^a-z0-9]/g, "");
-}
-
-function cleanText(text) {
-  return String(text || "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function escapeXML(text) {
@@ -372,28 +340,16 @@ function escapeXML(text) {
     .replace(/'/g, "&apos;");
 }
 
-function plainText(text) {
-  return String(text || "")
-    .replace(/<a?:[a-zA-Z0-9_]+:\d+>/g, "")
-    .replace(/\*\*/g, "")
-    .trim();
-}
-
-function wrapText(text, maxLength = 58) {
+function wrapText(text, maxLength = 60) {
   const lines = [];
 
-  for (
-    const paragraph of String(text).split("\n")
-  ) {
+  for (const paragraph of String(text).split("\n")) {
     let current = "";
 
-    for (
-      const word of paragraph.split(/\s+/)
-    ) {
+    for (const word of paragraph.split(/\s+/)) {
       if (
         current.length &&
-        current.length + word.length + 1 >
-          maxLength
+        current.length + word.length + 1 > maxLength
       ) {
         lines.push(current);
         current = word;
@@ -414,33 +370,24 @@ function wrapText(text, maxLength = 58) {
 // ==========================================
 
 function loadMaladies() {
-  try {
-    if (!fs.existsSync(MALADY_FILE)) {
-      maladies = {};
-      return;
-    }
-
-    const data = JSON.parse(
-      fs.readFileSync(MALADY_FILE, "utf8")
-    );
-
-    if (
-      !data ||
-      typeof data !== "object" ||
-      Array.isArray(data)
-    ) {
-      throw new Error("Invalid malady database");
-    }
-
-    maladies = data;
-
-  } catch (error) {
-    console.error(
-      "[MALADY] Failed to load database:",
-      error.message
-    );
-    throw error;
+  if (!fs.existsSync(MALADY_FILE)) {
+    maladies = {};
+    return;
   }
+
+  const data = JSON.parse(
+    fs.readFileSync(MALADY_FILE, "utf8")
+  );
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data)
+  ) {
+    throw new Error("Invalid malady database.");
+  }
+
+  maladies = data;
 }
 
 function saveMaladies() {
@@ -468,17 +415,15 @@ function getMalady(guildId, userId) {
 function assignMalady(guildId, userId) {
   const key = maladyKey(guildId, userId);
 
-  const existing = maladies[key];
+  if (maladies[key]) {
+    return maladies[key];
+  }
 
-  if (existing) return existing;
-
-  const selected = pick(
-    diagnoses.filter(d => d.isMalady)
-  );
+  const diagnosis = pick(MALADY_DIAGNOSES);
 
   const record = {
     id: randomUUID(),
-    name: selected.name,
+    name: diagnosis.name,
     infectedAt: Date.now(),
     cured: false
   };
@@ -496,11 +441,7 @@ function assignMalady(guildId, userId) {
 }
 
 function cureMalady(p) {
-  if (
-    !p.targetId ||
-    !p.maladyId ||
-    !p.guildId
-  ) {
+  if (!p.targetId || !p.maladyId) {
     return false;
   }
 
@@ -511,10 +452,7 @@ function cureMalady(p) {
 
   const record = maladies[key];
 
-  if (
-    !record ||
-    record.id !== p.maladyId
-  ) {
+  if (!record || record.id !== p.maladyId) {
     return false;
   }
 
@@ -537,23 +475,17 @@ function cureMalady(p) {
 }
 
 // ==========================================
-// ACTIVE PATIENT PROTECTION
+// START SYSTEM
 // ==========================================
 
-function activePatient(guildId, targetId) {
-  return Array.from(
-    sessions.values()
-  ).find(p =>
-    p.guildId === guildId &&
-    p.targetId === targetId &&
-    (
-      p.busy ||
-      (
-        !p.finished &&
-        Date.now() - p.updatedAt <
-          CONFIG.sessionTimeout
-      )
-    )
+function start() {
+  if (started) return;
+
+  loadMaladies();
+  started = true;
+
+  console.log(
+    `[SURG-E] Loaded ${DIAGNOSES.length} diagnoses.`
   );
 }
 
@@ -564,14 +496,12 @@ function activePatient(guildId, targetId) {
 async function scan(interaction) {
   if (!interaction.guildId) {
     return interaction.reply({
-      content:
-        "This command is only available in a server.",
+      content: "Use this command in a server.",
       ephemeral: true
     });
   }
 
-  const target =
-    interaction.options.getUser("user");
+  const target = interaction.options.getUser("user");
 
   if (!target || target.bot) {
     return interaction.reply({
@@ -581,355 +511,42 @@ async function scan(interaction) {
   }
 
   try {
-    const record = getMalady(
-      interaction.guildId,
-      target.id
-    ) || assignMalady(
-      interaction.guildId,
-      target.id
-    );
+    const record =
+      getMalady(interaction.guildId, target.id) ||
+      assignMalady(interaction.guildId, target.id);
 
     const embed = new EmbedBuilder()
       .setTitle("Malady Scanner")
       .setColor(
-        record.cured
-          ? 0x80EF48
-          : 0xFF7777
+        record.cured ? 0x80EF48 : 0xFF7777
       )
       .setThumbnail(
-        target.displayAvatarURL({
-          size: 256
-        })
+        target.displayAvatarURL({ size: 256 })
       )
       .setDescription(
         record.cured
-          ? `You scanned <@${target.id}>.\n\n` +
-            `${STATUS.green} No malady detected.\n` +
-            "This patient has been cured."
-          : `You scanned <@${target.id}>.\n\n` +
-            `### ${record.name}\n` +
-            `${STATUS.red} Malady detected!\n\n` +
+          ? `Patient: <@${target.id}>\n\nNo malady detected.`
+          : `Patient: <@${target.id}>\n\n` +
+            `**Malady:** ${record.name}\n\n` +
             "Use `/surgery user:` to treat this patient."
       )
       .setFooter({
-        text: "NoobV2 • Growtopia simulation"
+        text: "Surg-E Surgery Simulator"
       });
 
     return interaction.reply({
       embeds: [embed],
-      allowedMentions: {
-        parse: []
-      }
+      allowedMentions: { parse: [] }
     });
 
   } catch (error) {
-    console.error(
-      "[MALADY] Scanner error:",
-      error
-    );
+    console.error("[MALADY]", error);
 
     return interaction.reply({
       content: "Unable to scan this patient.",
       ephemeral: true
-    }).catch(() => {});
-  }
-}
-
-// ==========================================
-// LOAD CACHED WIKI DATA
-// ==========================================
-
-function loadCachedData() {
-  try {
-    if (!fs.existsSync(DATA_FILE)) return;
-
-    const data = JSON.parse(
-      fs.readFileSync(DATA_FILE, "utf8")
-    );
-
-    if (!Array.isArray(data.diagnoses)) {
-      return;
-    }
-
-    diagnoses = FALLBACK.map(base => {
-      const cached = data.diagnoses.find(
-        d => d.name === base.name
-      );
-
-      if (
-        cached &&
-        Number.isInteger(cached.cuts) &&
-        cached.cuts >= 0 &&
-        cached.cuts <= 10
-      ) {
-        return {
-          ...base,
-          cuts: cached.cuts
-        };
-      }
-
-      return { ...base };
     });
-
-    console.log(
-      `[SURGERY] Loaded ${diagnoses.length} diagnoses.`
-    );
-
-  } catch (error) {
-    console.error(
-      "[SURGERY] Cache error:",
-      error.message
-    );
   }
-}
-
-// ==========================================
-// FETCH GROWTopia WIKI
-// ==========================================
-
-async function fetchWiki(page) {
-  const params = new URLSearchParams({
-    action: "parse",
-    page,
-    prop: "text",
-    redirects: "1",
-    format: "json"
-  });
-
-  const controller = new AbortController();
-
-  const timer = setTimeout(
-    () => controller.abort(),
-    15000
-  );
-
-  try {
-    const response = await fetch(
-      `${CONFIG.wikiAPI}?${params}`,
-      {
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "NoobV2 Surgery Simulator"
-        }
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(
-        `Wiki HTTP ${response.status}`
-      );
-    }
-
-    const data = await response.json();
-    const html = data?.parse?.text?.["*"];
-
-    if (!html) {
-      throw new Error(
-        "Wiki returned no content."
-      );
-    }
-
-    return html;
-
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function extractCuts(description) {
-  const patterns = [
-    /\b(\d+)\s+incisions?\s+using\s+(?:a\s+)?surgical scalpel/i,
-    /cut\s+(\d+)\s+incisions?/i,
-    /using\s+(\d+)\s+surgical scalpels?/i,
-    /make\s+(\d+)\s+incisions?/i,
-    /\b(\d+)\s+surgical scalpels?/i
-  ];
-
-  for (const pattern of patterns) {
-    const match = description.match(pattern);
-
-    if (match) {
-      const number = Number(match[1]);
-
-      if (
-        Number.isInteger(number) &&
-        number >= 0 &&
-        number <= 10
-      ) {
-        return number;
-      }
-    }
-  }
-
-  if (
-    /using a surgical scalpel/i.test(description) ||
-    /cut one incision/i.test(description)
-  ) {
-    return 1;
-  }
-
-  return null;
-}
-
-async function syncWiki() {
-  if (syncRunning) return false;
-
-  syncRunning = true;
-
-  try {
-    let html;
-
-    for (const page of [
-      "Guide:Surgery",
-      "Surgery Guide",
-      "Performing Surgery"
-    ]) {
-      try {
-        html = await fetchWiki(page);
-        if (html) break;
-      } catch (error) {
-        console.warn(
-          `[SURGERY] ${page}: ${error.message}`
-        );
-      }
-    }
-
-    if (!html) {
-      throw new Error(
-        "No accessible surgery guide."
-      );
-    }
-
-    const $ = cheerio.load(html);
-    const rows = [];
-
-    $("table tr").each((_, row) => {
-      const cells = $(row).children("td, th");
-
-      if (cells.length < 2) return;
-
-      rows.push({
-        name: cleanText($(cells[0]).text()),
-        description: cleanText(
-          cells.slice(1).text()
-        )
-      });
-    });
-
-    let matched = 0;
-    let parsed = 0;
-
-    const updated = diagnoses.map(base => {
-      const names = [
-        base.name,
-        ...(base.aliases || [])
-      ].map(normalize);
-
-      const row = rows.find(item =>
-        names.includes(normalize(item.name))
-      );
-
-      if (!row) return { ...base };
-
-      matched++;
-
-      if (
-        base.type === "flu" ||
-        base.type === "bones"
-      ) {
-        return { ...base };
-      }
-
-      const cuts = extractCuts(
-        row.description
-      );
-
-      if (cuts === null) {
-        return { ...base };
-      }
-
-      const original = FALLBACK.find(
-        d => d.name === base.name
-      );
-
-      if (
-        Math.abs(cuts - original.cuts) > 2
-      ) {
-        return { ...base };
-      }
-
-      parsed++;
-
-      return {
-        ...base,
-        cuts
-      };
-    });
-
-    if (matched < 10 || parsed < 5) {
-      throw new Error(
-        "Insufficient documented surgery data."
-      );
-    }
-
-    const cache = {
-      lastSync: Date.now(),
-      matched,
-      parsed,
-      diagnoses: updated.map(d => ({
-        name: d.name,
-        cuts: d.cuts
-      }))
-    };
-
-    fs.writeFileSync(
-      DATA_FILE + ".tmp",
-      JSON.stringify(cache, null, 2)
-    );
-
-    fs.renameSync(
-      DATA_FILE + ".tmp",
-      DATA_FILE
-    );
-
-    diagnoses = updated;
-
-    console.log(
-      `[SURGERY] Wiki sync complete. Matched: ${matched}, parsed: ${parsed}`
-    );
-
-    return true;
-
-  } catch (error) {
-    console.error(
-      "[SURGERY] Wiki sync failed:",
-      error.message
-    );
-
-    return false;
-
-  } finally {
-    syncRunning = false;
-  }
-}
-
-// ==========================================
-// START FEATURE
-// ==========================================
-
-function start() {
-  if (syncTimer) return;
-
-  loadMaladies();
-  loadCachedData();
-
-  syncWiki().catch(console.error);
-
-  syncTimer = setInterval(() => {
-    syncWiki().catch(console.error);
-  }, CONFIG.syncInterval);
-
-  syncTimer.unref();
 }
 
 // ==========================================
@@ -947,24 +564,20 @@ function createPatient(
   let diagnosis;
 
   if (target && record) {
-    diagnosis = diagnoses.find(
-      d => d.isMalady && d.name === record.name
+    diagnosis = MALADY_DIAGNOSES.find(
+      d => d.name === record.name
     );
-
   } else if (selectedMalady) {
-    diagnosis = diagnoses.find(
-      d => d.isMalady &&
-      normalize(d.name) === normalize(selectedMalady)
+    diagnosis = MALADY_DIAGNOSES.find(
+      d => normalize(d.name) ===
+        normalize(selectedMalady)
     );
-
   } else {
-    diagnosis = pick(
-      diagnoses.filter(d => !d.isMalady)
-    );
+    diagnosis = pick(NORMAL_DIAGNOSES);
   }
 
   if (!diagnosis) {
-    throw new Error("Unknown malady");
+    throw new Error("Invalid diagnosis.");
   }
 
   const condition = chance(
@@ -981,12 +594,14 @@ function createPatient(
     guildId,
 
     targetId: target?.id || null,
+
     targetName:
       target?.globalName ||
       target?.username ||
-      null,
+      "Surg-E",
 
     maladyId: record?.id || null,
+    selectedMalady,
 
     diagnosis: diagnosis.name,
     isMalady: Boolean(diagnosis.isMalady),
@@ -994,12 +609,12 @@ function createPatient(
     type: diagnosis.type || "operation",
 
     diagnosed: Boolean(diagnosis.known),
-    conditionRevealed: false,
 
     ultrasound: false,
     lab: false,
 
     condition,
+    conditionRevealed: false,
 
     requiredCuts: diagnosis.cuts,
 
@@ -1009,12 +624,7 @@ function createPatient(
     shattered: diagnosis.shattered || 0,
 
     blood: diagnosis.blood ?? 100,
-
-    // Bleeding from initial injuries,
-    // not ordinary scalpel incisions.
     bleeding: diagnosis.bleeding || 0,
-
-    // Additional bleeding caused by incisions.
     incisionBleeding: 0,
 
     temp: diagnosis.temp ?? 98.6,
@@ -1027,8 +637,7 @@ function createPatient(
 
     heartStopped: false,
     heartTurns: 0,
-    heartRisk:
-      diagnosis.heartRisk ?? 0.005,
+    heartRisk: diagnosis.heartRisk ?? 0.005,
 
     fixUnlocked: false,
     fixed: false,
@@ -1039,19 +648,17 @@ function createPatient(
     finished: false,
     success: false,
     busy: false,
-winRecorded: false,
     imageFallback: false,
 
     createdAt: Date.now(),
     updatedAt: Date.now(),
 
-    feedback:
-      "You begin examining the patient."
+    feedback: "You begin examining the patient."
   };
 }
 
 // ==========================================
-// BLEEDING PROGRESSION
+// BLEEDING SYSTEM
 // ==========================================
 
 function incisionBleedingLevel(cuts) {
@@ -1108,10 +715,7 @@ function reduceBleeding(p, amount) {
 // ==========================================
 
 function pulse(p) {
-  if (
-    p.heartStopped ||
-    p.blood <= 0
-  ) {
+  if (p.heartStopped || p.blood <= 0) {
     return "No pulse";
   }
 
@@ -1131,8 +735,7 @@ function consciousness(p) {
     return "Awake";
   }
 
-  const hyper =
-    p.condition === "Hyperactive";
+  const hyper = p.condition === "Hyperactive";
 
   if (p.sleep >= (hyper ? 7 : 14)) {
     return "Near coma";
@@ -1186,150 +789,6 @@ function feverStatus(p) {
 }
 
 // ==========================================
-// STATUS COLORS
-// ==========================================
-
-function pulseColor(p) {
-  if (
-    p.heartStopped ||
-    p.blood < 25
-  ) {
-    return COLORS.red;
-  }
-
-  if (p.blood < 80) {
-    return COLORS.yellow;
-  }
-
-  return COLORS.green;
-}
-
-function temperatureColor(p) {
-  if (p.temp > 106) {
-    return COLORS.red;
-  }
-
-  if (p.temp > 100.4) {
-    return COLORS.yellow;
-  }
-
-  return COLORS.blue;
-}
-
-function consciousnessColor(p) {
-  const status = consciousness(p);
-
-  if (
-    status === "Heart stopped!" ||
-    status === "Near coma" ||
-    (
-      status === "Awake" &&
-      p.incisions > 0
-    )
-  ) {
-    return COLORS.red;
-  }
-
-  if (status === "Unconscious") {
-    return COLORS.green;
-  }
-
-  return COLORS.yellow;
-}
-
-function sanitationColor(p) {
-  if (p.dirt >= 2) return COLORS.red;
-  if (p.dirt >= 1) return COLORS.yellow;
-
-  return COLORS.green;
-}
-
-function bleedingColor(p) {
-  const bleeding = totalBleeding(p);
-
-  if (bleeding >= 3) return COLORS.red;
-  if (bleeding > 0) return COLORS.yellow;
-
-  return COLORS.green;
-}
-
-function visibilityColor(p) {
-  if (p.visibility <= 0) {
-    return COLORS.red;
-  }
-
-  if (p.visibility <= 50) {
-    return COLORS.yellow;
-  }
-
-  return COLORS.green;
-}
-
-function bonesColor(p) {
-  if (!p.ultrasound) {
-    return COLORS.blue;
-  }
-
-  if (
-    p.broken > 0 ||
-    p.shattered > 0
-  ) {
-    return COLORS.red;
-  }
-
-  return COLORS.green;
-}
-
-function feverColor(p) {
-  if (
-    p.temp > 106 ||
-    p.fever >= 0.8
-  ) {
-    return COLORS.red;
-  }
-
-  if (
-    p.fever > 0 ||
-    p.temp > 100.4
-  ) {
-    return COLORS.yellow;
-  }
-
-  return COLORS.green;
-}
-
-function statusEmoji(color) {
-  if (color === COLORS.red) {
-    return STATUS.red;
-  }
-
-  if (color === COLORS.yellow) {
-    return STATUS.yellow;
-  }
-
-  return STATUS.green;
-}
-
-// ==========================================
-// SKILL FAILURES
-// ==========================================
-
-function skillFailRate(p) {
-  const base =
-    CONFIG.baseSkillFail +
-    (100 - CONFIG.surgeonSkill) * 0.0015;
-
-  const multiplier =
-    1 + (100 - p.visibility) / 25;
-
-  return limit(
-    base * multiplier,
-    0,
-    1
-  );
-}
-
-// ==========================================
 // TOOL AVAILABILITY
 // ==========================================
 
@@ -1346,8 +805,7 @@ function canUse(p, tool) {
     return tool === "sponge";
   }
 
-  const tough =
-    p.condition === "Tough Skin";
+  const tough = p.condition === "Tough Skin";
 
   switch (tool) {
     case "ultrasound":
@@ -1378,9 +836,7 @@ function canUse(p, tool) {
       );
 
     case "clamp":
-      return (
-        p.incisions >= (tough ? 2 : 1)
-      );
+      return p.incisions >= (tough ? 2 : 1);
 
     case "fix":
       return (
@@ -1411,12 +867,13 @@ function canUse(p, tool) {
 // ==========================================
 
 function finish(p, success, reason) {
-    if (p.finished) return;
+  if (p.finished) return;
 
-    p.finished = true;
-    p.success = success;
-    p.feedback = reason;
+  p.finished = true;
+  p.success = success;
+  p.feedback = reason;
 }
+
 function checkResult(p) {
   if (p.finished) return;
 
@@ -1436,10 +893,7 @@ function checkResult(p) {
     );
   }
 
-  if (
-    p.heartStopped &&
-    p.heartTurns >= 2
-  ) {
+  if (p.heartStopped && p.heartTurns >= 2) {
     return finish(
       p,
       false,
@@ -1448,9 +902,7 @@ function checkResult(p) {
   }
 
   const maxSleep =
-    p.condition === "Hyperactive"
-      ? 7
-      : 15;
+    p.condition === "Hyperactive" ? 7 : 15;
 
   if (p.sleep > maxSleep) {
     return finish(
@@ -1460,7 +912,6 @@ function checkResult(p) {
     );
   }
 
-    // Broken bones do not require Fix It.
   if (
     p.type === "bones" &&
     p.ultrasound &&
@@ -1470,14 +921,12 @@ function checkResult(p) {
     p.fixed = true;
   }
 
-  // Flu does not require Fix It.
   if (p.type === "flu") {
     p.fixed =
       p.lab &&
       p.temp <= 100.4;
   }
 
-  // Automatically complete surgery.
   if (
     p.fixed &&
     p.incisions === 0 &&
@@ -1511,8 +960,7 @@ function unlockFix(p) {
       ? Math.max(2, p.requiredCuts)
       : p.requiredCuts;
 
-  p.fixUnlocked =
-    p.incisions >= required;
+  p.fixUnlocked = p.incisions >= required;
 }
 
 // ==========================================
@@ -1529,8 +977,7 @@ function maladyEvents(p) {
     p.incisions++;
     p.bleeding++;
 
-    p.feedback +=
-      "\nAn incision has reopened!";
+    p.feedback += "\nAn incision has reopened!";
   }
 
   if (
@@ -1561,10 +1008,7 @@ function maladyEvents(p) {
       p.sleep = 0;
     }
 
-    if (
-      event === "heart" &&
-      !p.heartStopped
-    ) {
+    if (event === "heart" && !p.heartStopped) {
       p.heartStopped = true;
       p.heartTurns = 0;
     }
@@ -1575,7 +1019,7 @@ function maladyEvents(p) {
 }
 
 // ==========================================
-// ADVANCE SURGERY TURN
+// TURN PROGRESSION
 // ==========================================
 
 function advanceTurn(
@@ -1586,19 +1030,11 @@ function advanceTurn(
 ) {
   if (p.finished) return;
 
-  if (
-    !(tool === "anesthetic" && worked)
-  ) {
-    p.sleep = Math.max(
-      0,
-      p.sleep - 1
-    );
+  if (!(tool === "anesthetic" && worked)) {
+    p.sleep = Math.max(0, p.sleep - 1);
   }
 
-  if (
-    p.incisions > 0 &&
-    p.sleep === 0
-  ) {
+  if (p.incisions > 0 && p.sleep === 0) {
     p.bleeding++;
     p.visibility -= 15;
 
@@ -1606,27 +1042,17 @@ function advanceTurn(
       "\nThe patient is screaming and flailing!";
   }
 
-  p.bleeding = limit(
-    p.bleeding,
-    0,
-    6
-  );
+  p.bleeding = limit(p.bleeding, 0, 6);
 
   const bleeding = totalBleeding(p);
 
   if (bleeding > 0) {
     const multiplier =
-      p.condition === "Hemophiliac"
-        ? 1.5
-        : 1;
+      p.condition === "Hemophiliac" ? 1.5 : 1;
 
-    p.blood -=
-      bleeding * 1.8 * multiplier;
+    p.blood -= bleeding * 1.8 * multiplier;
 
-    if (
-      tool !== "sponge" ||
-      !worked
-    ) {
+    if (tool !== "sponge" || !worked) {
       p.visibility -= bleeding * 3;
     }
   }
@@ -1635,18 +1061,11 @@ function advanceTurn(
     p.incisions > 0 &&
     (tool !== "sponge" || !worked)
   ) {
-    p.visibility -=
-      p.incisions * 2;
+    p.visibility -= p.incisions * 2;
   }
 
-  if (
-    bleeding > 0 ||
-    p.incisions > 0
-  ) {
-    if (
-      tool !== "antiseptic" ||
-      !worked
-    ) {
+  if (bleeding > 0 || p.incisions > 0) {
+    if (tool !== "antiseptic" || !worked) {
       p.dirt +=
         p.condition === "Absolutely Filthy"
           ? 0.45
@@ -1654,10 +1073,7 @@ function advanceTurn(
     }
 
     if (p.dirt >= 3) {
-      p.fever = Math.max(
-        p.fever,
-        0.3
-      );
+      p.fever = Math.max(p.fever, 0.3);
     }
   }
 
@@ -1665,21 +1081,12 @@ function advanceTurn(
     p.temp += p.fever;
   }
 
-  if (
-    p.heartStopped &&
-    heartWasStopped
-  ) {
+  if (p.heartStopped && heartWasStopped) {
     p.heartTurns++;
   }
 
   p.blood = limit(p.blood, 0, 100);
-
-  p.visibility = limit(
-    p.visibility,
-    0,
-    100
-  );
-
+  p.visibility = limit(p.visibility, 0, 100);
   p.dirt = limit(p.dirt, 0, 3);
 
   checkResult(p);
@@ -1705,8 +1112,20 @@ function advanceTurn(
 }
 
 // ==========================================
-// SKILL FAILURE MESSAGES
+// SKILL FAILURES
 // ==========================================
+
+function skillFailRate(p) {
+  const base =
+    CONFIG.baseSkillFail +
+    (100 - CONFIG.surgeonSkill) * 0.0015;
+
+  return limit(
+    base * (1 + (100 - p.visibility) / 25),
+    0,
+    1
+  );
+}
 
 function applySkillFail(p, tool, rate) {
   p.skillFails++;
@@ -1776,13 +1195,9 @@ function applyTool(p, tool) {
   p.turns++;
   p.updatedAt = Date.now();
 
-  const heartWasStopped =
-    p.heartStopped;
+  const heartWasStopped = p.heartStopped;
 
-  if (
-    tool === "scalpel" &&
-    p.sleep <= 0
-  ) {
+  if (tool === "scalpel" && p.sleep <= 0) {
     return finish(
       p,
       false,
@@ -1805,8 +1220,6 @@ function applyTool(p, tool) {
 
   switch (tool) {
 
-    // SPONGE
-
     case "sponge":
       p.visibility = 100;
 
@@ -1815,58 +1228,40 @@ function applyTool(p, tool) {
 
       break;
 
-    // ANESTHETIC
-
     case "anesthetic":
       p.sleep +=
-        p.condition === "Hyperactive"
-          ? 4
-          : 9;
+        p.condition === "Hyperactive" ? 4 : 9;
 
       p.feedback =
         "You administered anesthetic.";
 
       break;
 
-    // SCALPEL
-
     case "scalpel": {
       const previousLevel =
-        incisionBleedingLevel(
-          p.incisions
-        );
+        incisionBleedingLevel(p.incisions);
 
       p.incisions++;
 
       const newLevel =
-        incisionBleedingLevel(
-          p.incisions
-        );
+        incisionBleedingLevel(p.incisions);
 
-      // No bleeding caused by the first
-      // two successful incisions.
-
-      p.incisionBleeding +=
-        Math.max(
-          0,
-          newLevel - previousLevel
-        );
+      p.incisionBleeding += Math.max(
+        0,
+        newLevel - previousLevel
+      );
 
       if (
-        p.diagnosis ===
-        "Swallowed a World Lock"
+        p.diagnosis === "Swallowed a World Lock"
       ) {
         p.visibility -= 15;
         p.dirt += 1;
       }
 
-      p.feedback =
-        "You made an incision.";
+      p.feedback = "You made an incision.";
 
       break;
     }
-
-    // STITCHES
 
     case "stitches":
       if (p.incisions > 0) {
@@ -1874,9 +1269,7 @@ function applyTool(p, tool) {
 
         p.incisionBleeding = Math.min(
           p.incisionBleeding,
-          incisionBleedingLevel(
-            p.incisions
-          )
+          incisionBleedingLevel(p.incisions)
         );
 
         if (p.incisions === 0) {
@@ -1888,7 +1281,6 @@ function applyTool(p, tool) {
 
         p.feedback =
           "You stitched up an incision.";
-
       } else {
         reduceBleeding(p, 1.5);
 
@@ -1898,19 +1290,14 @@ function applyTool(p, tool) {
 
       break;
 
-    // ULTRASOUND
-
     case "ultrasound":
       p.ultrasound = true;
       p.diagnosed = true;
       p.conditionRevealed = true;
 
-      p.feedback =
-        `Diagnosis: ${p.diagnosis}`;
+      p.feedback = `Diagnosis: ${p.diagnosis}`;
 
       break;
-
-    // LAB KIT
 
     case "labkit":
       p.lab = true;
@@ -1919,26 +1306,21 @@ function applyTool(p, tool) {
       if (p.type === "flu") {
         p.diagnosed = true;
 
-        p.feedback =
-          `Diagnosis: ${p.diagnosis}`;
+        p.feedback = `Diagnosis: ${p.diagnosis}`;
       } else {
-        p.feedback =
-          "Lab work completed.";
+        p.feedback = "Lab work completed.";
       }
 
       break;
 
-    // ANTISEPTIC
-
     case "antiseptic":
       p.dirt = Math.max(
         0,
-        p.dirt -
-          (
-            p.condition === "Absolutely Filthy"
-              ? 1
-              : 2
-          )
+        p.dirt - (
+          p.condition === "Absolutely Filthy"
+            ? 1
+            : 2
+        )
       );
 
       p.feedback =
@@ -1946,23 +1328,18 @@ function applyTool(p, tool) {
 
       break;
 
-    // ANTIBIOTICS
-
     case "antibiotics": {
       const resistant =
-        p.condition ===
-        "Antibiotic Resistant";
+        p.condition === "Antibiotic Resistant";
 
       p.fever = Math.max(
         0,
-        p.fever -
-          (resistant ? 0.2 : 0.5)
+        p.fever - (resistant ? 0.2 : 0.5)
       );
 
       p.temp = Math.max(
         98.6,
-        p.temp -
-          (resistant ? 0.8 : 1.8)
+        p.temp - (resistant ? 0.8 : 1.8)
       );
 
       p.feedback =
@@ -1971,20 +1348,13 @@ function applyTool(p, tool) {
       break;
     }
 
-    // TRANSFUSION
-
     case "transfusion":
-      p.blood = Math.min(
-        100,
-        p.blood + 35
-      );
+      p.blood = Math.min(100, p.blood + 35);
 
       p.feedback =
         "You performed a blood transfusion.";
 
       break;
-
-    // DEFIBRILLATOR
 
     case "defibrillator":
       p.heartStopped = false;
@@ -1995,8 +1365,6 @@ function applyTool(p, tool) {
 
       break;
 
-    // PINS
-
     case "pins":
       p.shattered--;
       p.broken++;
@@ -2006,8 +1374,6 @@ function applyTool(p, tool) {
 
       break;
 
-    // SPLINT
-
     case "splint":
       p.broken--;
 
@@ -2016,57 +1382,55 @@ function applyTool(p, tool) {
 
       break;
 
-    // CLAMP
-
     case "clamp":
       reduceBleeding(p, 1);
 
-      p.feedback =
-        "You reduced blood loss.";
+      p.feedback = "You reduced blood loss.";
 
       break;
 
-    // FIX IT
-
     case "fix":
-  if (
-    p.diagnosis === "Brainworms" &&
-    chance(0.25)
-  ) {
-    p.feedback = "The brainworms escaped!";
-  } else {
-    p.fixed = true;
+      if (
+        p.diagnosis === "Brainworms" &&
+        chance(0.25)
+      ) {
+        p.feedback = "The brainworms escaped!";
+      } else {
+        p.fixed = true;
 
-    const remaining = [];
+        const remaining = [];
 
-    if (p.incisions > 0) {
-      remaining.push("Close remaining incisions.");
-    }
+        if (p.incisions > 0) {
+          remaining.push(
+            "Close remaining incisions."
+          );
+        }
 
-    if (p.broken > 0 || p.shattered > 0) {
-      remaining.push("Repair remaining bones.");
-    }
+        if (p.broken > 0 || p.shattered > 0) {
+          remaining.push(
+            "Repair remaining bones."
+          );
+        }
 
-    if (totalBleeding(p) > 0) {
-      remaining.push("Stop the bleeding.");
-    }
+        if (totalBleeding(p) > 0) {
+          remaining.push("Stop the bleeding.");
+        }
 
-    if (p.temp > 100.4) {
-      remaining.push("Reduce the patient's fever.");
-    }
+        if (p.temp > 100.4) {
+          remaining.push(
+            "Reduce the patient's fever."
+          );
+        }
 
-    if (p.heartStopped) {
-      remaining.push("Restart the patient's heart.");
-    }
+        p.feedback = "You resolved the diagnosis!";
 
-    p.feedback = "You resolved the diagnosis!";
+        if (remaining.length) {
+          p.feedback +=
+            "\n" + remaining.join("\n");
+        }
+      }
 
-    if (remaining.length > 0) {
-      p.feedback += "\n" + remaining.join("\n");
-    }
-  }
-
-  break;
+      break;
   }
 
   unlockFix(p);
@@ -2083,14 +1447,11 @@ function applyTool(p, tool) {
 }
 
 // ==========================================
-// DIAGNOSIS DESCRIPTIONS
+// DIAGNOSIS DESCRIPTION
 // ==========================================
 
 function diagnosisText(p) {
-  if (
-    !p.diagnosed &&
-    !p.finished
-  ) {
+  if (!p.diagnosed && !p.finished) {
     return "You haven't diagnosed the patient yet.";
   }
 
@@ -2120,43 +1481,86 @@ function diagnosisText(p) {
       "Patient swallowed a World Lock.",
 
     "Herniated Disc":
-      "Patient has a damaged spine.",
-
-    "Serious Head Injury":
-      "Patient has a serious head injury.",
-
-    "Serious Trauma":
-      "Patient has suffered serious trauma.",
-
-    "Massive Trauma":
-      "Patient has suffered massive trauma."
+      "Patient has a damaged spine."
   };
 
-  return (
-    descriptions[p.diagnosis] ||
-    `Patient has ${p.diagnosis}.`
-  );
+  return descriptions[p.diagnosis] ||
+    `Patient has ${p.diagnosis}.`;
 }
 
 // ==========================================
-// ORIGINAL GROWTopia FIST PNG
+// STATUS COLORS
 // ==========================================
+
+function pulseColor(p) {
+  if (p.heartStopped || p.blood < 25) {
+    return COLORS.red;
+  }
+
+  if (p.blood < 80) return COLORS.yellow;
+
+  return COLORS.green;
+}
+
+function temperatureColor(p) {
+  if (p.temp > 106) return COLORS.red;
+  if (p.temp > 100.4) return COLORS.yellow;
+
+  return COLORS.blue;
+}
+
+function consciousnessColor(p) {
+  const status = consciousness(p);
+
+  if (
+    status === "Heart stopped!" ||
+    status === "Near coma" ||
+    (status === "Awake" && p.incisions > 0)
+  ) {
+    return COLORS.red;
+  }
+
+  if (status === "Unconscious") {
+    return COLORS.green;
+  }
+
+  return COLORS.yellow;
+}
+
+function sanitationColor(p) {
+  if (p.dirt >= 2) return COLORS.red;
+  if (p.dirt >= 1) return COLORS.yellow;
+
+  return COLORS.green;
+}
+
+function bleedingColor(p) {
+  if (totalBleeding(p) >= 3) {
+    return COLORS.red;
+  }
+
+  if (totalBleeding(p) > 0) {
+    return COLORS.yellow;
+  }
+
+  return COLORS.green;
+}
+
+// ==========================================
+// FIST IMAGE
+// ==========================================
+
+let fistBase64 = null;
 
 function fistSVG(x, y, size = 64) {
   if (!fistBase64) {
-    try {
-      fistBase64 = fs
-        .readFileSync(FIST_FILE)
-        .toString("base64");
-
-    } catch (error) {
-      console.error(
-        "[SURGERY] Fist image:",
-        error.message
-      );
-
+    if (!fs.existsSync(FIST_FILE)) {
       return "";
     }
+
+    fistBase64 = fs
+      .readFileSync(FIST_FILE)
+      .toString("base64");
   }
 
   return `
@@ -2166,13 +1570,12 @@ function fistSVG(x, y, size = 64) {
       width="${size}"
       height="${size}"
       xlink:href="data:image/png;base64,${fistBase64}"
-      preserveAspectRatio="xMidYMid meet"
     />
   `;
 }
 
 // ==========================================
-// GROWTopia IMAGE PANEL
+// SURGERY IMAGE
 // ==========================================
 
 function surgerySVG(p) {
@@ -2201,12 +1604,7 @@ function surgerySVG(p) {
     `);
   }
 
-  function status(
-    label,
-    value,
-    color,
-    x = 28
-  ) {
+  function status(label, value, color, x = 28) {
     elements.push(`
       <text
         x="${x}"
@@ -2214,59 +1612,42 @@ function surgerySVG(p) {
         font-size="26"
         font-weight="600"
         font-family="DejaVu Sans, sans-serif"
-      ><tspan fill="${COLORS.white}">${escapeXML(label)}: </tspan><tspan fill="${color}">${escapeXML(value)}</tspan></text>
+      >
+        <tspan fill="${COLORS.white}">
+          ${escapeXML(label)}:
+        </tspan>
+        <tspan fill="${color}">
+          ${escapeXML(value)}
+        </tspan>
+      </text>
     `);
   }
 
   function paragraph(
     text,
-    color,
+    color = COLORS.white,
     size = 26
   ) {
-    for (
-      const line of wrapText(
-        text,
-        60
-      )
-    ) {
-      drawText(
-        line,
-        28,
-        y,
-        color,
-        size
-      );
-
+    for (const line of wrapText(text, 60)) {
+      drawText(line, 28, y, color, size);
       y += 35;
     }
   }
 
-  // FIST + PATIENT NAME
-
-  elements.push(
-    fistSVG(26, 18, 64)
-  );
+  elements.push(fistSVG(26, 18, 64));
 
   drawText(
-    (p.targetName || "Surg-E").slice(0, 25),
-    110,
+    p.targetName.slice(0, 25),
+    fs.existsSync(FIST_FILE) ? 110 : 28,
     68,
     COLORS.white,
     44,
     700
   );
 
-  // DIAGNOSIS
-
-  paragraph(
-    diagnosisText(p),
-    COLORS.white,
-    28
-  );
+  paragraph(diagnosisText(p), COLORS.white, 28);
 
   y += 4;
-
-  // PULSE AND CONSCIOUSNESS
 
   status(
     "Pulse",
@@ -2284,8 +1665,6 @@ function surgerySVG(p) {
 
   y += 40;
 
-  // TEMPERATURE AND SANITATION
-
   status(
     "Temp",
     p.temp.toFixed(2),
@@ -2302,30 +1681,34 @@ function surgerySVG(p) {
 
   y += 40;
 
-  // INCISIONS AND BONES
-
   status(
     "Incisions",
     String(p.incisions),
     p.incisions > 0
       ? COLORS.yellow
-      : COLORS.blue,
-    28
+      : COLORS.blue
   );
 
   y += 40;
 
   if (p.ultrasound) {
-  status(
-    "Bones",
-    `${p.broken} broken, ${p.shattered} shattered`,
-    bonesColor(p)
-  );
+    status(
+      "Bones",
+      `${p.broken} broken, ${p.shattered} shattered`,
+      p.broken || p.shattered
+        ? COLORS.red
+        : COLORS.green
+    );
 
-  y += 40;
-}
+    y += 40;
+  }
 
-  // ONLY DISPLAY BLEEDING IF BLEEDING EXISTS
+  if (p.conditionRevealed && p.condition) {
+    paragraph(
+      `Condition: ${p.condition}`,
+      COLORS.yellow
+    );
+  }
 
   if (totalBleeding(p) > 0) {
     paragraph(
@@ -2334,48 +1717,37 @@ function surgerySVG(p) {
     );
   }
 
-  // VISIBILITY WARNINGS
-
   if (p.visibility <= 50) {
     paragraph(
       visibilityStatus(p),
-      visibilityColor(p)
+      p.visibility <= 0
+        ? COLORS.red
+        : COLORS.yellow
     );
   }
 
-  // FEVER WARNINGS
-
-  if (
-    p.fever > 0 ||
-    p.temp > 100.4
-  ) {
+  if (p.fever > 0 || p.temp > 100.4) {
     paragraph(
       feverStatus(p),
-      feverColor(p)
+      p.fever >= 0.8 || p.temp > 106
+        ? COLORS.red
+        : COLORS.yellow
     );
   }
 
-  if (
-    canUse(p, "fix") &&
-    !p.finished
-  ) {
+  if (canUse(p, "fix")) {
     paragraph(
       "The underlying problem has been located.",
       COLORS.green
     );
   }
 
-  if (
-    p.fixed &&
-    !p.finished
-  ) {
+  if (p.fixed && !p.finished) {
     paragraph(
       "The underlying condition has been treated.",
       COLORS.green
     );
   }
-
-  // DIVIDER
 
   y += 5;
 
@@ -2393,15 +1765,11 @@ function surgerySVG(p) {
 
   y += 40;
 
-  // LAST ACTION
-
   let feedbackColor = COLORS.blue;
 
   if (p.finished) {
-    feedbackColor = p.success
-      ? COLORS.green
-      : COLORS.red;
-
+    feedbackColor =
+      p.success ? COLORS.green : COLORS.red;
   } else if (
     p.feedback.includes("Skill Fail!") ||
     p.feedback.includes("heart has stopped")
@@ -2409,12 +1777,7 @@ function surgerySVG(p) {
     feedbackColor = COLORS.red;
   }
 
-  paragraph(
-    plainText(p.feedback),
-    feedbackColor
-  );
-
-  // FINAL RESULT
+  paragraph(p.feedback, feedbackColor);
 
   if (p.finished) {
     y += 8;
@@ -2423,9 +1786,7 @@ function surgerySVG(p) {
       p.success
         ? "Surgery Successful!"
         : "Surgery Failed!",
-      p.success
-        ? COLORS.green
-        : COLORS.red,
+      p.success ? COLORS.green : COLORS.red,
       31
     );
 
@@ -2440,12 +1801,10 @@ function surgerySVG(p) {
     );
   }
 
-  // FOOTER
-
   y += 5;
 
   drawText(
-    `Surgeon Skill: ${CONFIG.surgeonSkill}  |  Turns: ${p.turns}  |  Skill Fails: ${p.skillFails}`,
+    `Surgeon Skill: ${CONFIG.surgeonSkill} | Turns: ${p.turns} | Skill Fails: ${p.skillFails}`,
     28,
     y,
     COLORS.blue,
@@ -2486,10 +1845,7 @@ function surgerySVG(p) {
           height="105"
           patternUnits="userSpaceOnUse"
         >
-          <g
-            fill="#B7D8E5"
-            opacity="0.075"
-          >
+          <g fill="#B7D8E5" opacity="0.075">
             <rect
               x="35" y="9"
               width="35" height="29"
@@ -2540,24 +1896,15 @@ function surgerySVG(p) {
       />
 
       ${elements.join("")}
-
     </svg>
   `;
 }
 
-// ==========================================
-// RENDER IMAGE WITH SHARP
-// ==========================================
-
 async function renderSurgeryImage(p) {
-  const sharp = require("sharp");
-
   return sharp(
     Buffer.from(surgerySVG(p))
   )
-    .png({
-      compressionLevel: 6
-    })
+    .png({ compressionLevel: 6 })
     .toBuffer();
 }
 
@@ -2567,52 +1914,38 @@ async function renderSurgeryImage(p) {
 
 function buildEmbed(p) {
   const rows = [
-    `${statusEmoji(pulseColor(p))} **Pulse:** ${pulse(p)}`,
-
-    `${statusEmoji(consciousnessColor(p))} **Status:** ${consciousness(p)}`,
-
-    `${statusEmoji(temperatureColor(p))} **Temp:** ${p.temp.toFixed(2)}`,
-
-    `${statusEmoji(sanitationColor(p))} **Operation site:** ${sanitation(p)}`,
-
+    `**Pulse:** ${pulse(p)}`,
+    `**Status:** ${consciousness(p)}`,
+    `**Temp:** ${p.temp.toFixed(2)}`,
+    `**Operation site:** ${sanitation(p)}`,
     `**Incisions:** ${p.incisions}`
   ];
 
   if (p.ultrasound) {
     rows.push(
-      `${statusEmoji(bonesColor(p))} **Bones:** ${p.broken} broken, ${p.shattered} shattered`
+      `**Bones:** ${p.broken} broken, ${p.shattered} shattered`
     );
   }
+
+  if (p.conditionRevealed && p.condition) {
+    rows.push(`**Condition:** ${p.condition}`);
+  }
+
   if (totalBleeding(p) > 0) {
-    rows.push(
-      `${statusEmoji(bleedingColor(p))} ${bleedingStatus(p)}`
-    );
+    rows.push(bleedingStatus(p));
   }
 
   if (p.visibility <= 50) {
-    rows.push(
-      `${statusEmoji(visibilityColor(p))} ${visibilityStatus(p)}`
-    );
+    rows.push(visibilityStatus(p));
   }
 
-  if (
-    p.fever > 0 ||
-    p.temp > 100.4
-  ) {
-    rows.push(
-      `${statusEmoji(feverColor(p))} ${feverStatus(p)}`
-    );
+  if (p.fever > 0 || p.temp > 100.4) {
+    rows.push(feverStatus(p));
   }
 
   if (canUse(p, "fix")) {
     rows.push(
-      `${STATUS.green} The underlying problem has been located.`
-    );
-  }
-
-  if (p.fixed && !p.finished) {
-    rows.push(
-      `${STATUS.green} The underlying condition has been treated.`
+      "The underlying problem has been located."
     );
   }
 
@@ -2629,12 +1962,14 @@ function buildEmbed(p) {
         ? p.success
           ? "Surgery Successful!"
           : "Surgery Failed!"
-        : p.targetName || "Surg-E"
+        : p.targetName
     )
     .setDescription(
-      `${diagnosisText(p)}\n\n` +
+      diagnosisText(p) +
+      "\n\n" +
       rows.join("\n") +
-      `\n\n${p.feedback}`
+      "\n\n" +
+      p.feedback
     )
     .setFooter({
       text:
@@ -2645,7 +1980,7 @@ function buildEmbed(p) {
 }
 
 // ==========================================
-// SURGERY BUTTONS
+// SURGICAL TOOL BUTTONS
 // ==========================================
 
 const TOOL_ROWS = [
@@ -2685,12 +2020,8 @@ function buildButtons(p) {
             .setCustomId(
               `surg:${p.id}:restart`
             )
-            .setLabel(
-              "Perform Surgery Again"
-            )
-            .setStyle(
-              ButtonStyle.Success
-            )
+            .setLabel("Perform Surgery Again")
+            .setStyle(ButtonStyle.Success)
         )
     ];
   }
@@ -2699,22 +2030,19 @@ function buildButtons(p) {
     new ActionRowBuilder()
       .addComponents(
         row.map(([tool, label]) => {
-          const button =
-            new ButtonBuilder()
-              .setCustomId(
-                `surg:${p.id}:${p.turns}:${tool}`
-              )
-              .setLabel(label)
-              .setStyle(
-                tool === "fix"
-                  ? ButtonStyle.Success
-                  : tool === "cancel"
-                    ? ButtonStyle.Danger
-                    : ButtonStyle.Secondary
-              )
-              .setDisabled(
-                !canUse(p, tool)
-              );
+          const button = new ButtonBuilder()
+            .setCustomId(
+              `surg:${p.id}:${p.turns}:${tool}`
+            )
+            .setLabel(label)
+            .setStyle(
+              tool === "fix"
+                ? ButtonStyle.Success
+                : tool === "cancel"
+                  ? ButtonStyle.Danger
+                  : ButtonStyle.Secondary
+            )
+            .setDisabled(!canUse(p, tool));
 
           if (EMOJIS[tool]) {
             button.setEmoji({
@@ -2729,16 +2057,17 @@ function buildButtons(p) {
 }
 
 // ==========================================
-// UPDATE PUBLIC SURGERY PANEL
+// UPDATE PUBLIC SURGERY MESSAGE
 // ==========================================
 
 async function updatePanel(interaction, p) {
   const content = p.targetId
     ? `**Surgeon:** <@${p.userId}>\n` +
       `**Patient:** <@${p.targetId}>\n` +
-      "**Mode:** Malady simulation"
+      "**Mode:** Malady Surgery"
     : `**Surgeon:** <@${p.userId}>\n` +
-      "**Patient:** Surg-E";
+      "**Patient:** Surg-E\n" +
+      `**Mode:** ${p.isMalady ? "Malady Practice" : "Normal Surgery"}`;
 
   const common = {
     content,
@@ -2750,14 +2079,14 @@ async function updatePanel(interaction, p) {
 
   if (!p.imageFallback) {
     try {
-      const buffer =
-        await renderSurgeryImage(p);
+      const buffer = await renderSurgeryImage(p);
 
-      const attachment =
-        new AttachmentBuilder(buffer, {
-          name:
-            `surgery-${p.id}-${p.turns}.png`
-        });
+      const attachment = new AttachmentBuilder(
+        buffer,
+        {
+          name: `surgery-${p.id}-${p.turns}.png`
+        }
+      );
 
       return await interaction.editReply({
         ...common,
@@ -2768,7 +2097,7 @@ async function updatePanel(interaction, p) {
 
     } catch (error) {
       console.error(
-        "[SURGERY] Image error:",
+        "[SURGERY IMAGE]",
         error.message
       );
 
@@ -2784,69 +2113,83 @@ async function updatePanel(interaction, p) {
 }
 
 // ==========================================
+// ACTIVE SESSION CHECK
+// ==========================================
+
+function isActive(p) {
+  return p && (
+    p.busy ||
+    (
+      !p.finished &&
+      Date.now() - p.updatedAt <
+        CONFIG.sessionTimeout
+    )
+  );
+}
+
+function activePatient(guildId, targetId) {
+  return Array.from(sessions.values()).find(
+    p =>
+      p.guildId === guildId &&
+      p.targetId === targetId &&
+      isActive(p)
+  );
+}
+
+// ==========================================
 // /SURGERY COMMAND
 // ==========================================
 
 async function execute(interaction) {
   const userId = interaction.user.id;
+  const guildId = interaction.guildId;
+
   const target =
     interaction.options.getUser("user");
 
-  const guildId = interaction.guildId;
-const selectedMalady =
-  interaction.options.getString("malady");
+  const selectedMalady =
+    interaction.options.getString("malady");
 
-if (target && selectedMalady) {
-  return interaction.reply({
-    content:
-      "You cannot select a custom malady while treating another member.",
-    ephemeral: true
-  });
-}
-  if (
-  selectedMalady &&
-  !diagnoses.some(
-    d => d.isMalady &&
-    normalize(d.name) === normalize(selectedMalady)
-  )
-) {
-  return interaction.reply({
-    content: "Invalid malady selected.",
-    ephemeral: true
-  });
-}
   if (!guildId) {
     return interaction.reply({
-      content:
-        "This command is only available in a server.",
+      content: "Use this command in a server.",
       ephemeral: true
     });
   }
 
   if (target?.bot) {
     return interaction.reply({
+      content: "You cannot perform surgery on bots.",
+      ephemeral: true
+    });
+  }
+
+  if (target && selectedMalady) {
+    return interaction.reply({
       content:
-        "You cannot perform surgery on bots.",
+        "You cannot select a malady while treating another member.",
+      ephemeral: true
+    });
+  }
+
+  if (
+    selectedMalady &&
+    !MALADY_DIAGNOSES.some(
+      d => normalize(d.name) ===
+        normalize(selectedMalady)
+    )
+  ) {
+    return interaction.reply({
+      content: "Invalid malady selected.",
       ephemeral: true
     });
   }
 
   const existing = sessions.get(userId);
 
-  if (
-    existing &&
-    (
-      existing.busy ||
-      (
-        !existing.finished &&
-        Date.now() - existing.updatedAt <
-          CONFIG.sessionTimeout
-      )
-    )
-  ) {
+  if (isActive(existing)) {
     return interaction.reply({
-      content:
-        "You already have an active surgery.",
+      content: "You already have an active surgery.",
       ephemeral: true
     });
   }
@@ -2854,12 +2197,7 @@ if (target && selectedMalady) {
   let record = null;
 
   if (target) {
-    const treating = activePatient(
-      guildId,
-      target.id
-    );
-
-    if (treating) {
+    if (activePatient(guildId, target.id)) {
       return interaction.reply({
         content:
           "This patient is already undergoing surgery.",
@@ -2867,10 +2205,7 @@ if (target && selectedMalady) {
       });
     }
 
-    record = getMalady(
-      guildId,
-      target.id
-    );
+    record = getMalady(guildId, target.id);
 
     if (!record) {
       return interaction.reply({
@@ -2882,111 +2217,47 @@ if (target && selectedMalady) {
 
     if (record.cured) {
       return interaction.reply({
-        content:
-          "This patient has no active malady.",
+        content: "This patient has no active malady.",
         ephemeral: true
       });
     }
   }
 
-let patient;
+  let patient;
 
-try {
-  patient = createPatient(
-    userId,
-    interaction.user.username,
-    guildId,
-    target,
-    record,
-    selectedMalady
-  );
-
-
-const amount =
-  interaction.options.getInteger("amount") ?? 0;
-
-const payment = startSurgeryPayment(
-  userId,
-  guildId,
-  patient.id,
-  amount,
-  Boolean(selectedMalady)
-);
-
-if (!payment.success) {
-  return interaction.reply({
-    content: payment.message,
-    ephemeral: true
-  });
-}
-
-patient.paymentStarted = true;
-patient.amount = amount;
-patient.rewardGranted = false;
-patient.customMalady = selectedMalady;
-patient.xpCost = payment.xpCost;
-
-const rewards = SURGERY_REWARDS[amount];
-
-patient.feedback = [
-  `Amount: ${amount} WLs`,
-  `Success reward: ${rewards.wl} WLs`,
-  `Experience reward: ${rewards.xp} XP`,
-  "Additional random item reward.",
-  selectedMalady
-    ? (
-        payment.freeSelection
-          ? "First malady selection is free."
-          : "50 XP deducted for malady selection."
-      )
-    : ""
-].filter(Boolean).join("\n");
+  try {
+    patient = createPatient(
+      userId,
+      interaction.user.username,
+      guildId,
+      target,
+      record,
+      selectedMalady
+    );
 
     patient.busy = true;
 
     sessions.set(userId, patient);
 
-    // PUBLIC SURGERY MESSAGE
-
     await interaction.deferReply();
 
-    await updatePanel(
-      interaction,
-      patient
-    );
+    await updatePanel(interaction, patient);
 
-} catch (error) {
-
-    if (patient?.paymentStarted) {
-      refundSurgeryPayment(
-        userId,
-        patient.id
-      );
-    }
-
+  } catch (error) {
     sessions.delete(userId);
 
-    console.error(
-      "[SURGERY] Execute error:",
-      error
-    );
+    console.error("[SURGERY EXECUTE]", error);
 
-    if (
-      interaction.deferred ||
-      interaction.replied
-    ) {
+    if (interaction.deferred || interaction.replied) {
       await interaction.editReply({
-        content:
-          "Unable to start surgery.",
+        content: "Unable to start surgery.",
         attachments: [],
         embeds: [],
         components: []
       }).catch(() => {});
-
     } else {
       await interaction.reply({
-        content:
-          "Unable to start surgery.",
+        content: "Unable to start surgery.",
         ephemeral: true
       }).catch(() => {});
     }
@@ -3002,108 +2273,18 @@ patient.feedback = [
 // BUTTON INTERACTIONS
 // ==========================================
 
-async function sendSurgeryRewards(
-  interaction,
-  patient,
-  result
-) {
-  const embed = new EmbedBuilder();
-
-  if (patient.success) {
-
-    embed
-      .setColor(0x57F287)
-      .setTitle("Surgery Successful!")
-      .setDescription(
-        `<@${patient.userId}> successfully completed the surgery.`
-      )
-      .addFields(
-        {
-          name: "Amount",
-          value: `${result.amount} WLs`,
-          inline: true
-        },
-        {
-          name: "World Locks Received",
-          value: `${result.wl} WLs`,
-          inline: true
-        },
-        {
-          name: "Net Profit",
-          value: `${result.profit} WLs`,
-          inline: true
-        },
-        {
-          name: "Experience",
-          value: `+${result.xp} XP`,
-          inline: true
-        },
-        {
-          name: "Item Reward",
-          value:
-            `${result.item.name} x1\n` +
-            `Rarity: ${result.item.rarity}`,
-          inline: true
-        },
-        {
-          name: "Current Balance",
-          value: `${result.balance} WLs`,
-          inline: true
-        }
-      )
-      .setFooter({
-        text: "Item added to your backpack."
-      });
-
-  } else {
-
-    embed
-      .setColor(0xED4245)
-      .setTitle("Surgery Failed!")
-      .setDescription(
-        `<@${patient.userId}> failed to complete the surgery.`
-      )
-      .addFields(
-        {
-          name: "Amount Lost",
-          value: `${result.lost || 0} WLs`,
-          inline: true
-        },
-        {
-          name: "Rewards",
-          value: "None",
-          inline: true
-        }
-      );
-
-  }
-
-  await interaction.followUp({
-    embeds: [embed],
-    allowedMentions: {
-      parse: []
-    }
-  });
-}
-
 async function handleButton(interaction) {
-  if (!interaction.isButton()) {
-    return;
-  }
-
   if (
+    !interaction.isButton() ||
     !interaction.customId.startsWith("surg:")
   ) {
     return;
   }
 
-  const parts =
-    interaction.customId.split(":");
+  const parts = interaction.customId.split(":");
 
   const sessionId = parts[1];
-
-  const restarting =
-    parts[2] === "restart";
+  const restarting = parts[2] === "restart";
 
   const turn = restarting
     ? null
@@ -3117,9 +2298,10 @@ async function handleButton(interaction) {
 
   const patient = Array.from(
     sessions.values()
-  ).find(p =>
-    p.id === sessionId &&
-    p.guildId === interaction.guildId
+  ).find(
+    p =>
+      p.id === sessionId &&
+      p.guildId === interaction.guildId
   );
 
   if (
@@ -3134,31 +2316,20 @@ async function handleButton(interaction) {
     });
   }
 
-  // OWNER-ONLY PROTECTION
-
   if (patient.userId !== userId) {
     return interaction.reply({
       content:
-        `Only <@${patient.userId}> can use these surgical tools.`,
-      allowedMentions: {
-        parse: []
-      },
+        "Only the surgeon who started this surgery can use these tools.",
       ephemeral: true
     });
   }
 
-  // DOUBLE CLICK PROTECTION
-
   if (
     patient.busy ||
-    (
-      !restarting &&
-      turn !== patient.turns
-    )
+    (!restarting && turn !== patient.turns)
   ) {
     return interaction.reply({
-      content:
-        "Please use the updated surgery buttons.",
+      content: "Please use the updated surgery buttons.",
       ephemeral: true
     });
   }
@@ -3171,65 +2342,27 @@ async function handleButton(interaction) {
   try {
     await interaction.deferUpdate();
 
-    // RESTART WITH RANDOM SURG-E
+    // RESTART SURGERY
 
-    if (
-      restarting &&
-      patient.finished
-    ) {
+    if (restarting && patient.finished) {
       const next = createPatient(
         userId,
         interaction.user.username,
-        patient.guildId
+        patient.guildId,
+        null,
+        null,
+        patient.selectedMalady
       );
 
-      
-const payment = startSurgeryPayment(
-  userId,
-  patient.guildId,
-  next.id,
-  0,
-  false
-);
+      next.busy = true;
 
-if (!payment.success) {
-  await interaction.followUp({
-    content: payment.message,
-    ephemeral: true
-  });
-
-  return;
-}
-
-next.amount = 0;
-next.paymentStarted = true;
-next.rewardGranted = false;
-
-next.feedback =
-  "Free Surgery\n" +
-  "Success reward: 10 XP and one random item.";
-
-next.busy = true;
-
-sessions.set(userId, next);
-
+      sessions.set(userId, next);
 
       try {
-        await updatePanel(
-          interaction,
-          next
-        );
-
-} catch (error) {
-
-  refundSurgeryPayment(
-    userId,
-    next.id
-  );
-
-  sessions.set(userId, patient);
-
-  throw error;
+        await updatePanel(interaction, next);
+      } catch (error) {
+        sessions.set(userId, patient);
+        throw error;
       } finally {
         next.busy = false;
       }
@@ -3237,28 +2370,20 @@ sessions.set(userId, next);
       return;
     }
 
-    // UNAVAILABLE TOOL
-
     if (!canUse(patient, tool)) {
-      await updatePanel(
-        interaction,
-        patient
-      );
-
+      await updatePanel(interaction, patient);
       return;
     }
 
-    previousState = {
-      ...patient
-    };
+    previousState = { ...patient };
 
-    // APPLY TOOL
+    // APPLY SURGICAL TOOL
 
     applyTool(patient, tool);
 
     patient.updatedAt = Date.now();
 
-    // CURE SAVED MALADY
+    // CURE MEMBER MALADY
 
     if (
       patient.finished &&
@@ -3268,144 +2393,30 @@ sessions.set(userId, next);
       cureCommitted = cureMalady(patient);
     }
 
+    // UPDATE THE SAME MESSAGE
 
-// ==========================================
-// PROCESS SURGERY REWARDS
-// ==========================================
-
-let rewardResult = null;
-
-if (
-  patient.finished &&
-  !patient.rewardGranted
-) {
-
-  rewardResult = completeSurgeryPayment(
-    patient.userId,
-    patient.id,
-    patient.success === true
-  );
-
-  if (!rewardResult.success) {
-    throw new Error(
-      rewardResult.message ||
-      "Unable to save surgery rewards."
-    );
-  }
-
-  patient.rewardGranted = true;
-
-  // Prevent rollback after saving rewards.
-
-  previousState = null;
-
-  if (
-    patient.success &&
-    !patient.winRecorded &&
-    !rewardResult.duplicate
-  ) {
-
-    patient.winRecorded = gameStats.addWin(
-      patient.userId,
-      "surgery"
-    );
-
-  }
-
-  if (
-    patient.success &&
-    rewardResult.newLevel >
-      rewardResult.oldLevel
-  ) {
-
-    const member = await interaction.guild.members
-      .fetch(patient.userId)
-      .catch(() => null);
-
-    if (member) {
-
-      await updateLevelRoles(
-        member,
-        rewardResult.newLevel
-      ).catch(console.error);
-
-    }
-
-  }
-
-}
-
-// UPDATE SAME PUBLIC MESSAGE
-
-await updatePanel(
-  interaction,
-  patient
-);
-
-// SEND REWARD NOTIFICATION
-
-if (
-  rewardResult &&
-  !rewardResult.duplicate &&
-  !patient.rewardAnnounced
-) {
-
-  patient.rewardAnnounced = true;
-
-  await sendSurgeryRewards(
-    interaction,
-    patient,
-    rewardResult
-  ).catch(error => {
-
-    console.error(
-      "[SURGERY REWARD MESSAGE]",
-      error
-    );
-
-  });
-
-}
-
+    await updatePanel(interaction, patient);
 
   } catch (error) {
-    // Roll back the game action unless the cure
-    // has already been saved to the database.
-
-    if (
-      previousState &&
-      !cureCommitted
-    ) {
-      Object.assign(
-        patient,
-        previousState
-      );
+    if (previousState && !cureCommitted) {
+      Object.assign(patient, previousState);
     }
 
-    console.error(
-      "[SURGERY] Button error:",
-      error
-    );
+    console.error("[SURGERY BUTTON]", error);
 
     const payload = {
       content: cureCommitted
         ? "The patient was cured, but the panel failed to update."
-        : "An error occurred during surgery. Please try again.",
+        : "An error occurred during surgery.",
       ephemeral: true
     };
 
-    if (
-      interaction.deferred ||
-      interaction.replied
-    ) {
-      await interaction.followUp(
-        payload
-      ).catch(() => {});
-
+    if (interaction.deferred || interaction.replied) {
+      await interaction.followUp(payload)
+        .catch(() => {});
     } else {
-      await interaction.reply(
-        payload
-      ).catch(() => {});
+      await interaction.reply(payload)
+        .catch(() => {});
     }
 
   } finally {
@@ -3420,9 +2431,7 @@ if (
 const cleanupTimer = setInterval(() => {
   const now = Date.now();
 
-  for (
-    const [userId, patient] of sessions
-  ) {
+  for (const [userId, patient] of sessions) {
     if (
       !patient.busy &&
       now - patient.updatedAt >
@@ -3443,6 +2452,5 @@ module.exports = {
   start,
   execute,
   scan,
-  handleButton,
-  syncWiki
+  handleButton
 };
