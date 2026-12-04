@@ -2472,6 +2472,106 @@ font-family="GROBOLD"
     );
   }
 
+  if (p.training) {
+  y += 18;
+
+  const panelTop = y;
+  const panelElements = elements.length;
+
+  y += 38;
+
+  drawText(
+    "SURG-E TRAINING",
+    48,
+    y,
+    COLORS.yellow,
+    30
+  );
+
+  y += 38;
+
+  if (p.finished) {
+    drawText(
+      p.success
+        ? "Training Completed!"
+        : "Training Incomplete!",
+      48,
+      y,
+      p.success ? COLORS.green : COLORS.red,
+      30
+    );
+
+    y += 36;
+
+    const message = p.success
+      ? "Excellent work, Doctor! Do you remember everything you learned? Are you ready to perform the same surgery without guidance?"
+      : "Don't give up, Doctor! Repeat your training to improve your surgical skills.";
+
+    for (const line of wrapText(message, 50)) {
+      drawText(line, 48, y, COLORS.white, 25);
+      y += 34;
+    }
+  } else {
+    const guide = getTrainingStep(p);
+
+    for (const line of wrapText(
+      `Diagnosis: ${p.diagnosis}`,
+      48
+    )) {
+      drawText(line, 48, y, COLORS.blue, 25);
+      y += 34;
+    }
+
+    y += 6;
+
+    drawText(
+      `Step ${p.turns + 1}: Use ${guide.label}`,
+      48,
+      y,
+      COLORS.green,
+      30
+    );
+
+    y += 38;
+
+    for (const line of wrapText(guide.reason, 50)) {
+      drawText(line, 48, y, COLORS.white, 25);
+      y += 34;
+    }
+
+    y += 6;
+
+    drawText(
+      "Select the highlighted green tool below.",
+      48,
+      y,
+      COLORS.yellow,
+      23
+    );
+
+    y += 34;
+  }
+
+  elements.splice(
+    panelElements,
+    0,
+    `
+      <rect
+        x="28"
+        y="${panelTop}"
+        width="${width - 56}"
+        height="${y - panelTop}"
+        rx="8"
+        fill="#102F42"
+        fill-opacity="0.92"
+        stroke="#F2D58B"
+        stroke-width="2"
+      />
+    `
+  );
+
+  y += 35;
+}
   y += 5;
 
   drawText(
@@ -3014,8 +3114,15 @@ content: null,
       fallback.data.description
     );
 
-    return await interaction.editReply({
+        return await interaction.editReply({
       ...common,
+      content: p.training
+        ? p.finished
+          ? p.success
+            ? "Training completed! Are you ready to perform surgery without guidance?"
+            : "Training incomplete. Try again!"
+          : `**Step ${p.turns + 1}: ${getTrainingStep(p).label}**\n${getTrainingStep(p).reason}`
+        : null,
       attachments: [],
       embeds: [fallback]
     });
