@@ -37,6 +37,7 @@ const commands = [
     .setRequired(false)
     .setAutocomplete(true)
 ),
+  
 
 new SlashCommandBuilder()
   .setName("cure")
@@ -50,6 +51,17 @@ new SlashCommandBuilder()
       .setRequired(true)
   ),
 
+  new SlashCommandBuilder()
+  .setName("train-e")
+  .setDescription("Practice surgery with step-by-step guidance")
+  .setDMPermission(false)
+  .addStringOption(option =>
+    option
+      .setName("malady")
+      .setDescription("Select a diagnosis to practice")
+      .setRequired(true)
+      .setAutocomplete(true)
+  ),
 new SlashCommandBuilder()
   .setName("displaymaladies")
   .setDescription("Display all members with active maladies")
