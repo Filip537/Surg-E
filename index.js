@@ -65,6 +65,9 @@ case "surgguide":
   return await surgguide.execute(interaction);
           case "setmalady":
   return await surgery.setMalady(interaction);
+
+case "cure":
+  return await surgery.adminCure(interaction);
         case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
