@@ -47,13 +47,21 @@ const isPublicCommand =
 
 const isSurgeryButton =
   interaction.isButton() &&
-  interaction.customId.startsWith("surg:");
+  (
+    interaction.customId.startsWith("surg:") ||
+    interaction.customId.startsWith("cook:")
+  );
+
+const isCookbookSelect =
+  interaction.isStringSelectMenu() &&
+  interaction.customId.startsWith("cookbook:");
 
 if (
   interaction.channelId !== SURGERY_CHANNEL &&
   !isAdmin &&
   !isPublicCommand &&
-  !isSurgeryButton
+  !isSurgeryButton &&
+  !isCookbookSelect
 ) {
   if (interaction.isAutocomplete()) {
     return await interaction.respond([]);
@@ -121,6 +129,16 @@ case "help": {
                 inline: false
               },
               {
+  name: "/cook",
+  value: "Cook different dishes using interactive ingredients, seasonings and cooking tools.",
+  inline: false
+},
+{
+  name: "/cookbook",
+  value: "View available recipes and step-by-step cooking instructions.",
+  inline: false
+},
+              {
                 name: "/malady",
                 value: "Scan a user to check their current maladies.",
                 inline: false
@@ -159,11 +177,25 @@ case "help": {
     }
 
     if (
-      interaction.isButton() &&
-      interaction.customId.startsWith("surg:")
-    ) {
-      return await surgery.handleButton(interaction);
-    }
+  interaction.isButton() &&
+  interaction.customId.startsWith("surg:")
+) {
+  return await surgery.handleButton(interaction);
+}
+
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith("cook:")
+) {
+  return await cook.handleButton(interaction);
+}
+
+if (
+  interaction.isStringSelectMenu() &&
+  interaction.customId.startsWith("cookbook:")
+) {
+  return await cook.handleSelect(interaction);
+}
 
   } catch (error) {
     console.error(error);
@@ -188,6 +220,14 @@ client.on(Events.MessageCreate, async message => {
   } catch (error) {
     console.error("[MALADY MESSAGE]", error);
   }
+});
+
+client.on("messageDelete", message => {
+  cook.handleMessageDelete(message);
+});
+
+client.on("messageDeleteBulk", messages => {
+  cook.handleMessageDeleteBulk(messages);
 });
 client.on("error", console.error);
 
