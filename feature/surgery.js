@@ -217,7 +217,23 @@ const NORMAL_DIAGNOSES = [
     bleeding: 3,
     dirt: 3,
     visibility: 40
-  }
+  },
+  ,
+{
+  name: "Systemic Collapse (Challenging)",
+  cuts: 7,
+  blood: 65,
+  broken: 4,
+  shattered: 3,
+  bleeding: 3,
+  temp: 106,
+  fever: 1.2,
+  dirt: 3,
+  visibility: 30,
+  heartRisk: 0.10,
+  condition: "Antibiotic Resistant",
+  challenging: true
+}
 ];
 
 // ==========================================
@@ -586,24 +602,25 @@ function createPatient(
     diagnosis = MALADY_DIAGNOSES.find(
       d => d.name === record.name
     );
-  } else if (selectedMalady) {
-    diagnosis = MALADY_DIAGNOSES.find(
-      d => normalize(d.name) ===
-        normalize(selectedMalady)
-    );
-  } else {
-    diagnosis = pick(NORMAL_DIAGNOSES);
-  }
+} else if (selectedMalady) {
+  diagnosis = DIAGNOSES.find(
+    d => normalize(d.name) ===
+      normalize(selectedMalady)
+  );
+} else {
+  diagnosis = pick(NORMAL_DIAGNOSES);
+}
 
   if (!diagnosis) {
     throw new Error("Invalid diagnosis.");
   }
 
-  const condition = chance(
-    CONFIG.specialConditionChance
-  )
-    ? pick(CONDITIONS)
-    : null;
+  const condition = diagnosis.condition ||
+  (
+    chance(CONFIG.specialConditionChance)
+      ? pick(CONDITIONS)
+      : null
+  );
 
   return {
     id: randomUUID().slice(0, 12),
@@ -990,7 +1007,32 @@ function unlockFix(p) {
 
 function maladyEvents(p) {
   if (p.fixed || p.finished) return;
+if (
+  p.diagnosis === "Systemic Collapse (Challenging)" &&
+  chance(0.15)
+) {
+  const event = pick([
+    "bleeding",
+    "infection",
+    "visibility"
+  ]);
 
+  if (event === "bleeding") {
+    p.bleeding = Math.min(6, p.bleeding + 1);
+    p.feedback += "\nInternal bleeding has worsened!";
+  }
+
+  if (event === "infection") {
+    p.fever = Math.min(1.5, p.fever + 0.3);
+    p.temp += 0.5;
+    p.feedback += "\nThe infection is spreading!";
+  }
+
+  if (event === "visibility") {
+    p.visibility = Math.max(0, p.visibility - 30);
+    p.feedback += "\nThe operation site is becoming obscured!";
+  }
+}
   if (
     p.diagnosis === "Lupus" &&
     chance(0.10)
@@ -1493,6 +1535,8 @@ function diagnosisText(p) {
   }
 
   const descriptions = {
+    "Systemic Collapse (Challenging)":
+  "Patient is suffering from multiple organ failure, severe internal bleeding, extensive fractures and a critical infection.",
     "Broken Everything":
       "Patient was run over by a truck.",
 
@@ -2224,13 +2268,13 @@ async function execute(interaction) {
 
   if (
     selectedMalady &&
-    !MALADY_DIAGNOSES.some(
-      d => normalize(d.name) ===
-        normalize(selectedMalady)
-    )
+!DIAGNOSES.some(
+  d => normalize(d.name) ===
+    normalize(selectedMalady)
+)
   ) {
     return interaction.reply({
-      content: "Invalid malady selected.",
+      content: ""You cannot select a diagnosis while treating another member.",",
       ephemeral: true
     });
   }
