@@ -38,20 +38,22 @@ const commands = [
     .setAutocomplete(true)
 ),
 
-  {
-  name: "cure",
-  description: "Instantly cure a member's active malady.",
-  default_member_permissions: "8",
-  dm_permission: false,
-  options: [
-    {
-      name: "user",
-      description: "Select the member you want to cure.",
-      type: 6,
-      required: true
-    }
-  ]
-},
+new SlashCommandBuilder()
+  .setName("cure")
+  .setDescription("Instantly cure a member's active malady")
+  .setDefaultMemberPermissions(8n)
+  .setDMPermission(false)
+  .addUserOption(option =>
+    option
+      .setName("user")
+      .setDescription("Select the member you want to cure")
+      .setRequired(true)
+  ),
+
+new SlashCommandBuilder()
+  .setName("displaymaladies")
+  .setDescription("Display all members with active maladies")
+  .setDMPermission(false),
 
 new SlashCommandBuilder()
   .setName("surgguide")
