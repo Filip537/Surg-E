@@ -44,6 +44,10 @@ const commands = [
     ),
 
   new SlashCommandBuilder()
+  .setName("help")
+  .setDescription("View all Surg-E commands and features"),
+
+  new SlashCommandBuilder()
     .setName("malady")
     .setDescription("Scan a member for maladies")
     .addUserOption(option =>
