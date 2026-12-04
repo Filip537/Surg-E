@@ -63,6 +63,7 @@ let started = false;
 // ==========================================
 
 const EMOJIS = {
+  mandarin: "1578313309256425554",
   antiseptic: "1578253366834761849",
   scalpel: "1578253369921896529",
   fix: "1578253364142153728",
@@ -329,6 +330,21 @@ const MALADY_DIAGNOSES = [
 }));
 
 const CUSTOM_DIAGNOSES = [
+  {
+  name: "Mandarin’s Curse (Server Exclusive)",
+  cuts: 4,
+  blood: 70,
+  broken: 2,
+  shattered: 1,
+  bleeding: 2,
+  temp: 104,
+  fever: 0.6,
+  dirt: 2,
+  visibility: 45,
+  heartRisk: 0.04,
+  difficulty: 3,
+  challenging: false
+},
   {
     name: "Dizzy Brain (Customs)",
     cuts: 1,
@@ -1214,6 +1230,7 @@ diagnosis = pick(
 
     fixUnlocked: false,
     fixed: false,
+    mandarinUses: 0,
 
     turns: 0,
     skillFails: 0,
@@ -1388,6 +1405,16 @@ function canUse(p, tool) {
   const tough = p.condition === "Tough Skin";
 
   switch (tool) {
+      case "mandarin":
+  return (
+    p.diagnosis === "Mandarin’s Curse (Server Exclusive)" &&
+    p.diagnosed &&
+    p.incisions >= p.requiredCuts &&
+    p.sleep > 0 &&
+    p.mandarinUses < 2 &&
+    !p.heartStopped &&
+    !p.fixed
+  );
     case "ultrasound":
       return (
         !p.ultrasound &&
@@ -1518,6 +1545,12 @@ function checkResult(p) {
 
 function unlockFix(p) {
   if (
+  p.diagnosis === "Mandarin’s Curse (Server Exclusive)" &&
+  p.mandarinUses < 2
+) {
+  return;
+}
+  if (
     !p.diagnosed ||
     p.type !== "operation" ||
     p.fixed ||
@@ -1542,6 +1575,21 @@ function unlockFix(p) {
 
 function maladyEvents(p) {
   if (p.fixed || p.finished) return;
+  if (
+  p.diagnosis === "Mandarin’s Curse (Server Exclusive)" &&
+  p.mandarinUses < 2 &&
+  chance(0.10)
+) {
+  p.temp += 0.6;
+
+  p.visibility = Math.max(
+    0,
+    p.visibility - 15
+  );
+
+  p.feedback +=
+    "\nThe Mandarin's Curse is spreading throughout the patient's body!";
+}
   if (
   p.diagnosis === "Dizzy Brain (Customs)" &&
   chance(0.05)
@@ -1787,6 +1835,8 @@ function applySkillFail(p, tool, rate) {
   p.skillFails++;
 
   const messages = {
+    mandarin:
+  "The Mandarin failed to neutralize the curse.",
     defibrillator:
       "You accidentally shocked yourself.",
     sponge:
@@ -1875,7 +1925,22 @@ function applyTool(p, tool) {
   }
 
   switch (tool) {
+case "mandarin":
+  p.mandarinUses++;
 
+  p.temp = Math.max(98.6, p.temp - 1.5);
+  p.fever = Math.max(0, p.fever - 0.3);
+  p.visibility = Math.min(100, p.visibility + 20);
+
+  if (p.mandarinUses >= 2) {
+    p.feedback =
+      "The Mandarin has successfully neutralized the curse! You can now treat the underlying diagnosis.";
+  } else {
+    p.feedback =
+      "The Mandarin has weakened the curse. Another Mandarin is required.";
+  }
+
+  break;
     case "sponge":
       p.visibility = 100;
 
@@ -2114,18 +2179,20 @@ function diagnosisText(p) {
   }
 
   const descriptions = {
-    "Dizzy Brain (Customs)":
+    "Mandarin’s Curse (Server Exclusive)":
+  "Patient is suffering from a mysterious citrus curse causing internal bleeding, fever and bone damage. Only the Mandarin can neutralize the curse.",
+    "Dizzy Brain (Server Exclusive)":
   "Patient is experiencing severe dizziness and mild neurological complications.",
 
-"Frozen Bones (Customs)":
+"Frozen Bones (Server Exclusive)":
   "Patient's bones have become extremely brittle and are prone to repeated fractures.",
 
-"Toxic Blood (Customs)":
+"Toxic Blood (Server Exclusive)":
   "Patient's bloodstream is contaminated with toxins, causing severe fever and internal bleeding.",
 
-"Cursed Soul (Customs)":
+"Cursed Soul (Server Exclusive)":
   "Patient is suffering from a mysterious curse causing extensive fractures, severe infection and cardiac instability.",
-    "Systemic Collapse (Challenging)":
+    "Systemic Collapse (Server Exclusive)":
   "Patient is suffering from multiple organ failure, severe internal bleeding, extensive fractures and a critical infection.",
     "Broken Everything":
       "Patient was run over by a truck.",
@@ -2894,6 +2961,16 @@ function getTrainingStep(p) {
     );
   }
 
+  if (
+  p.diagnosis === "Mandarin’s Curse (Server Exclusive)" &&
+  canUse(p, "mandarin")
+) {
+  return step(
+    "mandarin",
+    "Mandarin",
+    `Administer the Mandarin to neutralize the curse. Treatment progress: ${p.mandarinUses}/2.`
+  );
+}
   if (!p.fixed && p.type === "operation") {
     if (canUse(p, "fix")) {
       return step(
@@ -2992,7 +3069,13 @@ function buildButtons(p) {
     ? getTrainingStep(p).tool
     : null;
 
-  return TOOL_ROWS.map(row =>
+const rows = TOOL_ROWS.map(row => [...row]);
+
+if (p.diagnosis === "Mandarin’s Curse (Server Exclusive)") {
+  rows[4].splice(2, 0, ["mandarin", "Mandarin"]);
+}
+
+return rows.map(row =>
     new ActionRowBuilder()
       .addComponents(
         row.map(([tool, label]) => {
