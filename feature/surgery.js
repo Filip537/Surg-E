@@ -44,20 +44,20 @@ let started = false;
 // ==========================================
 
 const EMOJIS = {
-  antiseptic: "",
-  scalpel: "",
-  fix: "",
-  labkit: "",
-  antibiotics: "",
-  splint: "",
-  clamp: "",
-  sponge: "",
-  transfusion: "",
-  anesthetic: "",
-  defibrillator: "",
-  pins: "",
-  stitches: "",
-  ultrasound: ""
+  antiseptic: "1578253366834761849",
+  scalpel: "1578253369921896529",
+  fix: "1578253364142153728",
+  labkit: "1578253333884571719",
+  antibiotics: "1578253330508152862",
+  splint: "1578253374376255608",
+  clamp: "1578253355468464128",
+  sponge: "1578253358295290046",
+  transfusion: "1578253361411657808",
+  anesthetic: "1578253311021162626",
+  defibrillator: "1578253340888932362",
+  pins: "1578253352435974175",
+  stitches: "1578253347167801475",
+  ultrasound: "1578253336879038624"
 };
 
 const COLORS = {
