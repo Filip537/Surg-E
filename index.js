@@ -84,7 +84,11 @@ case "surgguide":
 
 case "cure":
   return await surgery.adminCure(interaction);
-        case "help": {
+
+case "displaymaladies":
+  return await surgery.displayMaladies(interaction);
+
+case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
             .setTitle("Surg-E | Command Guide")
