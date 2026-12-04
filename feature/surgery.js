@@ -1771,6 +1771,8 @@ function advanceTurn(
 // ==========================================
 
 function skillFailRate(p) {
+  if (p.training) return 0;
+
   const base =
     CONFIG.baseSkillFail +
     (100 - CONFIG.surgeonSkill) * 0.0015;
@@ -2673,20 +2675,242 @@ const TOOL_ROWS = [
   ]
 ];
 
+function getTrainingStep(p) {
+  const step = (tool, label, reason) => ({
+    tool,
+    label,
+    reason
+  });
+
+  if (p.heartStopped) {
+    return step(
+      "defibrillator",
+      "Defibrillator",
+      "The patient's heart has stopped! Restart their heart immediately."
+    );
+  }
+
+  if (p.visibility <= 0) {
+    return step(
+      "sponge",
+      "Sponge",
+      "You cannot see the operation site. Use a Sponge to restore visibility."
+    );
+  }
+
+  if (p.blood <= 55) {
+    return step(
+      "transfusion",
+      "Transfusion",
+      "The patient has lost too much blood. Restore their blood supply."
+    );
+  }
+
+  if (p.incisions > 0 && p.sleep <= 1) {
+    return step(
+      "anesthetic",
+      "Anesthetic",
+      "The patient is waking up. Administer Anesthetic before continuing."
+    );
+  }
+
+  if (totalBleeding(p) >= 2) {
+    if (canUse(p, "clamp")) {
+      return step(
+        "clamp",
+        "Clamp",
+        "The patient is losing blood. Use a Clamp to reduce bleeding."
+      );
+    }
+
+    if (p.incisions === 0) {
+      return step(
+        "stitches",
+        "Stitches",
+        "Use Stitches to stop external bleeding."
+      );
+    }
+  }
+
+  if (p.temp >= 103 || p.fever >= 0.8) {
+    if (!p.lab) {
+      return step(
+        "labkit",
+        "Lab Kit",
+        "The patient has a high fever. Perform lab work to unlock Antibiotics."
+      );
+    }
+
+    return step(
+      "antibiotics",
+      "Antibiotics",
+      "Administer Antibiotics to reduce the patient's fever."
+    );
+  }
+
+  if (p.type === "flu" && !p.lab) {
+    return step(
+      "labkit",
+      "Lab Kit",
+      "Perform lab work to diagnose the patient's flu."
+    );
+  }
+
+  if (!p.ultrasound && canUse(p, "ultrasound")) {
+    return step(
+      "ultrasound",
+      "Ultrasound",
+      "Examine the patient to reveal their diagnosis and damaged bones."
+    );
+  }
+
+  if (p.visibility <= 50) {
+    return step(
+      "sponge",
+      "Sponge",
+      "The operation site is becoming difficult to see. Clear it with a Sponge."
+    );
+  }
+
+  if (p.dirt >= 2) {
+    return step(
+      "antiseptic",
+      "Antiseptic",
+      "Disinfect the operation site to prevent further infection."
+    );
+  }
+
+  if (p.shattered > 0) {
+    if (p.incisions === 0) {
+      if (p.sleep <= 2) {
+        return step(
+          "anesthetic",
+          "Anesthetic",
+          "Put the patient to sleep before making an incision."
+        );
+      }
+
+      return step(
+        "scalpel",
+        "Scalpel",
+        "Make an incision to access the shattered bones."
+      );
+    }
+
+    if (canUse(p, "pins")) {
+      return step(
+        "pins",
+        "Pins",
+        "Repair a shattered bone using Pins. It will then require a Splint."
+      );
+    }
+  }
+
+  if (p.broken > 0 && canUse(p, "splint")) {
+    return step(
+      "splint",
+      "Splint",
+      "Use a Splint to repair the patient's broken bones."
+    );
+  }
+
+  if (!p.fixed && p.type === "operation") {
+    if (canUse(p, "fix")) {
+      return step(
+        "fix",
+        "Fix It",
+        "The underlying problem has been located. Use Fix It to treat it."
+      );
+    }
+
+    if (p.sleep <= 2) {
+      return step(
+        "anesthetic",
+        "Anesthetic",
+        "The patient must be unconscious before making another incision."
+      );
+    }
+
+    return step(
+      "scalpel",
+      "Scalpel",
+      "Make another incision until Fix It becomes available."
+    );
+  }
+
+  if (p.incisions > 0) {
+    return step(
+      "stitches",
+      "Stitches",
+      "Close the remaining surgical incisions."
+    );
+  }
+
+  if (totalBleeding(p) > 0) {
+    return step(
+      "stitches",
+      "Stitches",
+      "Stop the remaining bleeding."
+    );
+  }
+
+  if (p.temp > 100.4 || p.fever > 0) {
+    if (!p.lab) {
+      return step(
+        "labkit",
+        "Lab Kit",
+        "Perform lab work to unlock Antibiotics."
+      );
+    }
+
+    return step(
+      "antibiotics",
+      "Antibiotics",
+      "Reduce the remaining fever to complete the treatment."
+    );
+  }
+
+  return step(
+    "sponge",
+    "Sponge",
+    "Clear the operation site and reassess the patient."
+  );
+}
 function buildButtons(p) {
   if (p.finished) {
-    return [
-      new ActionRowBuilder()
-        .addComponents(
+    const row = new ActionRowBuilder();
+
+    if (p.training) {
+      if (p.success) {
+        row.addComponents(
           new ButtonBuilder()
-            .setCustomId(
-              `surg:${p.id}:restart`
-            )
-            .setLabel("Perform Surgery Again")
+            .setCustomId(`surg:${p.id}:restart:exam`)
+            .setLabel("I'm Ready - Perform Surgery")
             .setStyle(ButtonStyle.Success)
-        )
-    ];
+        );
+      }
+
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`surg:${p.id}:restart:training`)
+          .setLabel("Repeat Training")
+          .setStyle(ButtonStyle.Secondary)
+      );
+    } else {
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`surg:${p.id}:restart`)
+          .setLabel("Perform Surgery Again")
+          .setStyle(ButtonStyle.Success)
+      );
+    }
+
+    return [row];
   }
+
+  const recommended = p.training
+    ? getTrainingStep(p).tool
+    : null;
 
   return TOOL_ROWS.map(row =>
     new ActionRowBuilder()
@@ -2698,11 +2922,15 @@ function buildButtons(p) {
             )
             .setLabel(label)
             .setStyle(
-              tool === "fix"
-                ? ButtonStyle.Success
-                : tool === "cancel"
-                  ? ButtonStyle.Danger
-                  : ButtonStyle.Secondary
+              tool === "cancel"
+                ? ButtonStyle.Danger
+                : p.training
+                  ? tool === recommended
+                    ? ButtonStyle.Success
+                    : ButtonStyle.Secondary
+                  : tool === "fix"
+                    ? ButtonStyle.Success
+                    : ButtonStyle.Secondary
             )
             .setDisabled(!canUse(p, tool));
 
