@@ -667,21 +667,28 @@ function getEligibility(
         )
       : false;
 
+const activeTournament =
+    require("./tournament.js").isTournamentActive(
+      guildId,
+      userId
+    );
+
   return {
     licensed,
     cooldown,
     activeEmergency,
     activeExamination,
     activeSurgery,
+    activeTournament,
     eligible:
       licensed &&
       (practice || cooldown === 0) &&
       !activeEmergency &&
       !activeExamination &&
-      !activeSurgery
+      !activeSurgery &&
+      !activeTournament
   };
 }
-
 function selectEmergencyCase(difficulty) {
   const available = EMERGENCY_CASES.slice(
     difficulty.minimumCase,
@@ -1428,6 +1435,12 @@ async function renderMenu(menu) {
       "EMERGENCY ALREADY ACTIVE",
       COLORS.red,
       32
+    );
+} else if (eligibility.activeTournament) {
+    canvas.centered(
+      "TOURNAMENT ALREADY ACTIVE",
+      COLORS.red,
+      30
     );
   } else if (
     eligibility.activeExamination ||
@@ -3451,6 +3464,9 @@ function getEligibilityMessage(
     return "Complete your active surgery before starting an emergency.";
   }
 
+  if (eligibility.activeTournament) {
+  return "Complete your active tournament before starting an emergency.";
+}
   if (!eligibility.licensed) {
     return `You need the ${difficulty.licenseName} license to access this difficulty. You can still use practice mode.`;
   }
@@ -3602,6 +3618,17 @@ async function execute(interaction) {
     });
   }
 
+  if (
+  require("./tournament.js").isTournamentActive(
+    interaction.guildId,
+    interaction.user.id
+  )
+) {
+  return interaction.reply({
+    content: "You are currently participating in a tournament. Complete your tournament before starting an emergency.",
+    ephemeral: true
+  });
+}
   const active =
     getSession(
       interaction.guildId,
