@@ -37,7 +37,50 @@ const commands = [
     .setRequired(false)
     .setAutocomplete(true)
 ),
-  
+
+  new SlashCommandBuilder()
+  .setName("examination")
+  .setDescription("Take medical examinations and earn surgical licenses")
+  .addBooleanOption(option =>
+    option
+      .setName("practice")
+      .setDescription("Practice without affecting your examination record")
+      .setRequired(false)
+  ),
+
+new SlashCommandBuilder()
+  .setName("surgeon")
+  .setDescription("View a surgeon's statistics and medical rank")
+  .addUserOption(option =>
+    option
+      .setName("user")
+      .setDescription("Select a surgeon")
+      .setRequired(false)
+  ),
+
+new SlashCommandBuilder()
+  .setName("certificate")
+  .setDescription("Display an earned medical license certificate")
+  .addUserOption(option =>
+    option
+      .setName("user")
+      .setDescription("Select a surgeon")
+      .setRequired(false)
+  ),
+
+new SlashCommandBuilder()
+  .setName("examhistory")
+  .setDescription("View previous medical examination results")
+  .addUserOption(option =>
+    option
+      .setName("user")
+      .setDescription("Select a surgeon")
+      .setRequired(false)
+  ),
+
+new SlashCommandBuilder()
+  .setName("surgleaderboard")
+  .setDescription("View the highest-ranked surgeons in the server"),
 new SlashCommandBuilder()
     .setName("cook")
     .setDescription("Start an interactive cooking session")
