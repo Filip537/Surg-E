@@ -453,7 +453,11 @@ function assignMalady(guildId, userId) {
     return maladies[key];
   }
 
-  const diagnosis = pick(MALADY_DIAGNOSES);
+const diagnosis = pick(
+  MALADY_DIAGNOSES.filter(
+    d => !ADMIN_MALADIES.includes(d.name)
+  )
+);
 
   const record = {
     id: randomUUID(),
@@ -860,9 +864,12 @@ function createPatient(
       normalize(selectedMalady)
   );
 } else {
-diagnosis = pick(
-  NORMAL_DIAGNOSES.filter(d => !d.challenging)
-);
+  diagnosis = pick(
+    DIAGNOSES.filter(
+      d => !d.challenging &&
+        !ADMIN_MALADIES.includes(d.name)
+    )
+  );
 }
 
   if (!diagnosis) {
