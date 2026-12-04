@@ -38,7 +38,26 @@ const commands = [
     .setAutocomplete(true)
 ),
   
-
+new SlashCommandBuilder()
+    .setName("cook")
+    .setDescription("Start an interactive cooking session")
+    .addStringOption(option =>
+        option
+            .setName("recipe")
+            .setDescription("Select a recipe or leave empty for a random dish")
+            .setRequired(false)
+            .setAutocomplete(true)
+    ),
+  new SlashCommandBuilder()
+    .setName("cookbook")
+    .setDescription("View cooking recipes and step-by-step instructions")
+    .addStringOption(option =>
+        option
+            .setName("recipe")
+            .setDescription("Select a recipe to view its cooking guide")
+            .setRequired(false)
+            .setAutocomplete(true)
+    ),
 new SlashCommandBuilder()
   .setName("cure")
   .setDescription("Instantly cure a member's active malady")
