@@ -37,7 +37,29 @@ const commands = [
     .setRequired(false)
     .setAutocomplete(true)
 ),
-
+new SlashCommandBuilder()
+  .setName("emergency")
+  .setDescription("Perform real-time emergency surgery.")
+  .addStringOption(option =>
+    option
+      .setName("difficulty")
+      .setDescription("Select the emergency difficulty.")
+      .setRequired(false)
+      .addChoices(
+        { name: "Standard", value: "standard" },
+        { name: "Critical", value: "critical" },
+        { name: "Severe", value: "severe" },
+        { name: "Extreme", value: "extreme" },
+        { name: "Code Red", value: "codered" },
+        { name: "Impossible", value: "impossible" }
+      )
+  )
+  .addBooleanOption(option =>
+    option
+      .setName("practice")
+      .setDescription("Practice without penalties or license requirements.")
+      .setRequired(false)
+  ),
   new SlashCommandBuilder()
   .setName("examination")
   .setDescription("Take medical examinations and earn surgical licenses")
