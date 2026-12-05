@@ -3500,10 +3500,36 @@ async function finishExamination(
     result
   );
 
-  session.finished = true;
-  session.stage = "finished";
+session.finished = true;
+session.stage = "finished";
 
-  removeSession(session);
+removeSession(session);
+
+if (!session.aborted) {
+  try {
+    const task = require("./task.js");
+
+    if (typeof task.recordExamination === "function") {
+      await task.recordExamination({
+        id: session.id,
+        guildId: session.guildId,
+        userId: session.userId,
+        licenseId: session.license.id,
+        licenseName: session.license.name,
+        practice: session.practice,
+        passed: result.passed,
+        score: result.finalScore,
+        theoryScore: result.theoryScore,
+        diagnosisScore: result.diagnosisScore,
+        practicalScore: result.practicalScore,
+        startedAt: session.startedAt,
+        completedAt: Date.now()
+      });
+    }
+  } catch (error) {
+    console.error("[DAILY CHALLENGE EXAMINATION]", error);
+  }
+}
 
   try {
     const rendered =
