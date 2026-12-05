@@ -5,6 +5,7 @@ const {
   GatewayIntentBits,
   Events,
   ActivityType,
+  Partials,
   EmbedBuilder
 } = require("discord.js");
 
@@ -13,12 +14,14 @@ const surgguide = require("./feature/surgguide.js");
 const cook = require("./feature/cook.js");
 const examination = require("./feature/examination.js");
 const emergency = require("./feature/emergency.js");
+const task = require("./feature/task.js");
 const tournament = require("./feature/tournament.js");
 const client = new Client({
   intents: [
-GatewayIntentBits.Guilds,
-GatewayIntentBits.GuildMessages
-  ]
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages
+  ],
+  partials: [Partials.Message]
 });
 
 client.once(Events.ClientReady, readyClient => {
@@ -26,7 +29,7 @@ examination.start();
 surgery.start();
 emergency.start();
 tournament.start();
-
+task.start(client);
   console.log(`${readyClient.user.tag} is online.`);
 
   readyClient.user.setActivity("The Growtopia Surg-E Bot", {
@@ -61,7 +64,8 @@ const isSurgeryButton =
     interaction.customId.startsWith("cook:") ||
     interaction.customId.startsWith("exam:") ||
     interaction.customId.startsWith("emg:") ||
-    interaction.customId.startsWith("tour:")
+    interaction.customId.startsWith("tour:") ||
+    interaction.customId.startsWith("task:")
   );
 const isCookbookSelect =
   interaction.isStringSelectMenu() &&
@@ -139,8 +143,7 @@ case "surgleaderboard":
 case "emergency":
   return await emergency.execute(interaction);
 
-          case "emergency":
-  return await emergency.execute(interaction);
+
 
 case "surgtournament":
   return await tournament.execute(interaction);
@@ -226,6 +229,11 @@ case "help": {
   inline: false
 },
               {
+  name: "Daily Surgery Tasks",
+  value: "Complete three daily surgery challenges, including exclusive diagnoses, in <#1578591201756708874>. New tasks are generated every 24 hours.",
+  inline: false
+},
+              {
                 name: "/help",
                 value: "Display all available commands and their features.",
                 inline: false
@@ -275,11 +283,11 @@ if (
 ) {
   return await examination.handleButton(interaction);
 }
-    if (
+if (
   interaction.isButton() &&
-  interaction.customId.startsWith("emg:")
+  interaction.customId.startsWith("task:")
 ) {
-  return await emergency.handleButton(interaction);
+  return await task.handleButton(interaction);
 }
 if (
   interaction.isStringSelectMenu() &&
@@ -318,6 +326,7 @@ client.on("messageDelete", async message => {
   await examination.handleMessageDelete(message);
   await emergency.handleMessageDelete(message);
   await tournament.handleMessageDelete(message);
+  await task.handleMessageDelete(message);
 });
 
 client.on("messageDeleteBulk", async messages => {
@@ -325,7 +334,9 @@ client.on("messageDeleteBulk", async messages => {
   await examination.handleMessageDeleteBulk(messages);
   await emergency.handleMessageDeleteBulk(messages);
   await tournament.handleMessageDeleteBulk(messages);
+  await task.handleMessageDeleteBulk(messages);
 });
+
 client.on("error", console.error);
 
 process.on("unhandledRejection", console.error);
