@@ -3600,6 +3600,17 @@ async function beginExamination(
 ) {
   const guildId = interaction.guildId;
   const userId = interaction.user.id;
+  if (
+  require("./task.js").isTaskActive(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "You cannot start an examination during an active daily surgery task.",
+    ephemeral: true
+  });
+}
 if (
   require("./tournament.js").isTournamentActive(
     guildId,
@@ -3697,7 +3708,17 @@ if (
       ephemeral: true
     });
   }
-
+if (
+  require("./task.js").isTaskActive(
+    guildId,
+    userId
+  )
+) {
+  return interaction.reply({
+    content: "Complete your active daily surgery task before starting an examination.",
+    ephemeral: true
+  });
+}
   let session;
 
   try {
@@ -3819,6 +3840,17 @@ if (
 ) {
   return interaction.reply({
     content: "Complete your active surgery before starting an examination.",
+    ephemeral: true
+  });
+}
+  if (
+  require("./task.js").isTaskActive(
+    interaction.guildId,
+    interaction.user.id
+  )
+) {
+  return interaction.reply({
+    content: "Complete your active daily surgery task before starting an examination.",
     ephemeral: true
   });
 }
