@@ -667,8 +667,14 @@ function getEligibility(
         )
       : false;
 
-const activeTournament =
+  const activeTournament =
     require("./tournament.js").isTournamentActive(
+      guildId,
+      userId
+    );
+
+  const activeTask =
+    require("./task.js").isTaskActive(
       guildId,
       userId
     );
@@ -680,13 +686,15 @@ const activeTournament =
     activeExamination,
     activeSurgery,
     activeTournament,
+    activeTask,
     eligible:
       licensed &&
       (practice || cooldown === 0) &&
       !activeEmergency &&
       !activeExamination &&
       !activeSurgery &&
-      !activeTournament
+      !activeTournament &&
+      !activeTask
   };
 }
 function selectEmergencyCase(difficulty) {
@@ -1442,6 +1450,12 @@ async function renderMenu(menu) {
       COLORS.red,
       30
     );
+    } else if (eligibility.activeTask) {
+  canvas.centered(
+    "DAILY TASK SURGERY ACTIVE",
+    COLORS.red,
+    30
+  );
   } else if (
     eligibility.activeExamination ||
     eligibility.activeSurgery
@@ -3467,6 +3481,9 @@ function getEligibilityMessage(
   if (eligibility.activeTournament) {
   return "Complete your active tournament before starting an emergency.";
 }
+  if (eligibility.activeTask) {
+  return "Complete your active daily task surgery before starting an emergency.";
+}
   if (!eligibility.licensed) {
     return `You need the ${difficulty.licenseName} license to access this difficulty. You can still use practice mode.`;
   }
@@ -3626,6 +3643,17 @@ async function execute(interaction) {
 ) {
   return interaction.reply({
     content: "You are currently participating in a tournament. Complete your tournament before starting an emergency.",
+    ephemeral: true
+  });
+}
+  if (
+  require("./task.js").isTaskActive(
+    interaction.guildId,
+    interaction.user.id
+  )
+) {
+  return interaction.reply({
+    content: "Complete your active daily task surgery before starting an emergency.",
     ephemeral: true
   });
 }
