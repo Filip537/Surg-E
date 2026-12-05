@@ -1746,8 +1746,8 @@ function getEconomyEffects(p) {
     p.tournament ||
     p.emergency ||
     p.task ||
-    p.draft ||
-    p.selectedMalady
+p.draft
+
   ) {
     return defaults;
   }
@@ -3227,18 +3227,29 @@ content: null,
       name: filename
     });
 
-    const embed = new EmbedBuilder()
-      .setColor("#57F287")
-      .setTitle(title)
-      .setDescription(`**Patient:** ${patientName}`)
-      .setThumbnail(avatar)
+const embed = new EmbedBuilder()
+  .setColor(
+    p.finished
+      ? p.success
+        ? 0x57F287
+        : 0xED4245
+      : 0x32758E
+  )
+  .setTitle(title)
+  .setDescription(`**Patient:** ${patientName}`)
+  .setThumbnail(avatar)
+  .setImage(`attachment://${filename}`);
+
 if (rewardText) {
   embed.addFields({
-    name: "Rewards Received",
+    name: p.economyReward?.rewarded
+      ? "Rewards Received"
+      : "Reward Status",
     value: rewardText.replace(
       "**Surgery Rewards**\n",
       ""
-    )
+    ),
+    inline: false
   });
 }
 
@@ -3728,16 +3739,26 @@ if (cureCommitted) {
 if (
   patient.finished &&
   patient.success &&
-  (!patient.targetId || cureCommitted) &&
-  !patient.selectedMalady
+  (!patient.targetId || cureCommitted)
 ) {
   try {
-    patient.economyReward =
-      await require("./economy.js")
-        .grantSurgeryReward(patient);
+    const economy = require("./economy.js");
+
+    if (economy.isEligibleSurgery(patient)) {
+      patient.economyReward =
+        await economy.grantSurgeryReward(patient);
+
+      patient.economyRewardError =
+        !patient.economyReward?.rewarded;
+
+      console.log(
+        "[SURGERY REWARD]",
+        patient.userId,
+        patient.economyReward
+      );
+    }
   } catch (error) {
     console.error("[SURGERY REWARD]", error);
-
     patient.economyRewardError = true;
   }
 }
