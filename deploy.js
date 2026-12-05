@@ -116,7 +116,7 @@ const commands = [
         .setMinValue(0)
         .setRequired(false)
     ),
-  new SlashCommandBuilder()
+    new SlashCommandBuilder()
     .setName("surgery")
     .setDescription("Practice Growtopia surgery")
     .addUserOption(option =>
@@ -125,13 +125,20 @@ const commands = [
         .setDescription("Select a member to treat")
         .setRequired(false)
     )
-.addStringOption(option =>
-  option
-    .setName("malady")
-    .setDescription("Select a diagnosis to practice")
-    .setRequired(false)
-    .setAutocomplete(true)
-),
+    .addStringOption(option =>
+      option
+        .setName("malady")
+        .setDescription("Select a diagnosis to practice")
+        .setRequired(false)
+        .setAutocomplete(true)
+    )
+    .addStringOption(option =>
+      option
+        .setName("customs")
+        .setDescription("Select a custom malady or random custom surgery")
+        .setRequired(false)
+        .setAutocomplete(true)
+    ),
   new SlashCommandBuilder()
 
   .setName("surgtournament")
