@@ -1192,7 +1192,80 @@ function getDifficultyColor(difficulty) {
       return COLORS.blue;
   }
 }
+function generateAdvancedTask(
+  hardDiagnosis,
+  hardAmount
+) {
+  if (Math.random() < 0.5) {
+    return {
+      id: 2,
+      type: "hard",
+      title: "Advanced Surgery",
+      difficulty: "Hard",
+      diagnosis: hardDiagnosis,
+      required: hardAmount,
+      description:
+        `Successfully treat ${hardDiagnosis} ${hardAmount} times.`
+    };
+  }
 
+  const challenges = [
+    {
+      licenseId: "intern",
+      licenseName: "Medical Intern",
+      minimumScore: 70,
+      required: 2
+    },
+    {
+      licenseId: "intern",
+      licenseName: "Medical Intern",
+      minimumScore: 90,
+      required: 1
+    },
+    {
+      licenseId: "licensed",
+      licenseName: "Licensed Surgeon",
+      minimumScore: 75,
+      required: 1
+    },
+    {
+      licenseId: "licensed",
+      licenseName: "Licensed Surgeon",
+      minimumScore: 85,
+      required: 1
+    },
+    {
+      licenseId: null,
+      licenseName: null,
+      minimumScore: 80,
+      required: 2
+    },
+    {
+      licenseId: null,
+      licenseName: null,
+      minimumScore: 90,
+      required: 1
+    }
+  ];
+
+  const challenge = pick(challenges);
+
+  const examName = challenge.licenseName
+    ? `${challenge.licenseName} examination`
+    : "examination";
+
+  return {
+    id: 2,
+    type: "examination",
+    title: "Examination Challenge",
+    difficulty: "Hard",
+    licenseId: challenge.licenseId,
+    minimumScore: challenge.minimumScore,
+    required: challenge.required,
+    description:
+      `Complete ${challenge.required} ${examName}${challenge.required > 1 ? "s" : ""} with a score of at least ${challenge.minimumScore}%. Practice examinations are accepted.`
+  };
+}
 function generateDailyTasks(previous = null) {
   const now = Date.now();
 
@@ -1301,16 +1374,10 @@ function generateDailyTasks(previous = null) {
         description:
           `Successfully complete ${normalAmount} normal surgeries.`
       },
-      {
-        id: 2,
-        type: "hard",
-        title: "Advanced Surgery",
-        difficulty: "Hard",
-        diagnosis: hardDiagnosis,
-        required: hardAmount,
-        description:
-          `Successfully treat ${hardDiagnosis} ${hardAmount} times.`
-      },
+generateAdvancedTask(
+  hardDiagnosis,
+  hardAmount
+),
       {
         id: 3,
         type: "exclusive",
@@ -1631,7 +1698,72 @@ function recordSurgery(patient) {
 
   return results;
 }
+function recordExamination(result) {
+  if (
+    !result ||
+    !result.id ||
+    !result.guildId ||
+    !result.userId ||
+    !Number.isFinite(result.score) ||
+    !Number.isFinite(result.startedAt) ||
+    !Number.isFinite(result.completedAt)
+  ) {
+    return [];
+  }
 
+  const cycle = getCurrentCycle();
+
+  if (!cycle) {
+    return [];
+  }
+
+  if (
+    result.startedAt < cycle.createdAt ||
+    result.completedAt >= cycle.expiresAt
+  ) {
+    return [];
+  }
+
+  const results = [];
+
+  for (const task of cycle.tasks) {
+    if (task.type !== "examination") {
+      continue;
+    }
+
+    if (
+      task.licenseId &&
+      result.licenseId !== task.licenseId
+    ) {
+      continue;
+    }
+
+    if (
+      result.score <
+      (task.minimumScore || 0)
+    ) {
+      continue;
+    }
+
+    const completion =
+      recordTaskCompletion(
+        result.guildId,
+        result.userId,
+        task.id,
+        `exam-${result.id}`,
+        cycle.id
+      );
+
+    if (completion.counted) {
+      results.push({
+        taskId: task.id,
+        ...completion
+      });
+    }
+  }
+
+  return results;
+}
 function getSession(guildId, userId) {
   return sessions.get(
     getUserKey(
@@ -2463,19 +2595,23 @@ async function renderDailyTasks(cycle) {
   );
 
   for (const task of cycle.tasks) {
-    const color =
-      task.type === "normal"
-        ? COLORS.green
-        : task.type === "hard"
-          ? COLORS.yellow
-          : COLORS.red;
+const color =
+  task.type === "normal"
+    ? COLORS.green
+    : task.type === "hard"
+      ? COLORS.yellow
+      : task.type === "examination"
+        ? COLORS.blue
+        : COLORS.red;
 
-    const title =
-      task.type === "normal"
-        ? "NORMAL"
-        : task.type === "hard"
-          ? "HARD"
-          : "TASK EXCLUSIVE";
+const title =
+  task.type === "normal"
+    ? "NORMAL"
+    : task.type === "hard"
+      ? "HARD"
+      : task.type === "examination"
+        ? "EXAMINATION"
+        : "TASK EXCLUSIVE";
 
     canvas.paragraph(
       `TASK 0${task.id} - ${title}`,
@@ -4096,7 +4232,15 @@ async function beginTask(
       "You have already completed this daily task."
     );
   }
-
+if (task.type === "examination") {
+  return replyPrivate(
+    interaction,
+    `Daily Examination Challenge\n\n` +
+    `${task.description}\n\n` +
+    `Use /examination and select Practice Examination or Start Examination.\n\n` +
+    `Your progress will be recorded automatically.`
+  );
+}
   const unavailable =
     getAvailability(
       interaction.guildId,
@@ -4716,7 +4860,8 @@ module.exports = {
   handleButton,
   handleMessageDelete,
   handleMessageDeleteBulk,
-  recordSurgery,
+recordSurgery,
+recordExamination,
   isTaskActive,
   getProgress,
   getDailyTasks,
