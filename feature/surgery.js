@@ -391,10 +391,10 @@ const CUSTOM_DIAGNOSES = [
     condition: "Antibiotic Resistant",
     difficulty: 4,
     challenging: true
-  }
+  },
 
   {
-  name: "Clouded Vision (Customs)",
+    name: "Clouded Vision (Customs)",
   cuts: 1,
   visibility: 0,
   difficulty: 1,
