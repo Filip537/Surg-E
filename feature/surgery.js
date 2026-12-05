@@ -3889,35 +3889,53 @@ if (
     : interaction.options.getUser("user");
 
 const selectedCustom =
-  interaction.commandName === "surgery"
-    ? interaction.options.getString("customs")
-    : null;
+  interaction.options.getString("customs");
 
 const selectedNormal =
   interaction.options.getString("malady");
 
 if (selectedCustom && selectedNormal) {
   return interaction.reply({
-    content: "Please select either a normal malady or a custom malady, not both.",
+    content: "Please select either a Growtopia malady or a custom malady, not both.",
     ephemeral: true
   });
 }
 
-if (
-  selectedCustom &&
-  selectedCustom !== "random_custom" &&
-  !findDiagnosis(selectedCustom)?.custom
-) {
-  return interaction.reply({
-    content: "Invalid custom malady.",
-    ephemeral: true
-  });
-}
+let selectedMalady = null;
 
-const selectedMalady =
-  selectedCustom === "random_custom"
-    ? pick(CUSTOM_DIAGNOSES).name
-    : selectedCustom || selectedNormal;
+if (selectedCustom) {
+  const diagnosis =
+    selectedCustom === "random_custom"
+      ? pick(CUSTOM_DIAGNOSES)
+      : CUSTOM_DIAGNOSES.find(
+          d => normalize(d.name) === normalize(selectedCustom)
+        );
+
+  if (!diagnosis) {
+    return interaction.reply({
+      content: "Invalid custom malady. Please select a custom malady from the list.",
+      ephemeral: true
+    });
+  }
+
+  selectedMalady = diagnosis.name;
+} else if (selectedNormal) {
+  const diagnosis = [
+    ...NORMAL_DIAGNOSES,
+    ...MALADY_DIAGNOSES
+  ].find(
+    d => normalize(d.name) === normalize(selectedNormal)
+  );
+
+  if (!diagnosis) {
+    return interaction.reply({
+      content: "Invalid Growtopia malady. Please select an original Growtopia malady from the list.",
+      ephemeral: true
+    });
+  }
+
+  selectedMalady = diagnosis.name;
+}
 
   if (!guildId) {
     return interaction.reply({
@@ -4365,44 +4383,39 @@ cleanupTimer.unref();
 async function autocomplete(interaction) {
   const focused = interaction.options.getFocused(true);
   const input = normalize(focused.value);
+  const isCustom = focused.name === "customs";
 
-  let pool = DIAGNOSES;
+  const pool = isCustom
+    ? CUSTOM_DIAGNOSES
+    : [...NORMAL_DIAGNOSES, ...MALADY_DIAGNOSES];
 
-  if (focused.name === "customs") {
-    pool = CUSTOM_DIAGNOSES;
-  } else {
-    pool = DIAGNOSES.filter(d => !d.custom);
-  }
+  const difficulties = {
+    1: "Easy",
+    2: "Normal",
+    3: "Hard",
+    4: "Challenging"
+  };
 
   const choices = pool
-    .filter(d => {
-      const difficulty = {
-        1: "easy",
-        2: "normal",
-        3: "hard",
-        4: "challenging"
-      }[d.difficulty] || "normal";
-
-      return normalize(d.name).includes(input) ||
-        normalize(difficulty).includes(input);
-    })
+    .filter(d =>
+      normalize(d.name).includes(input) ||
+      normalize(difficulties[d.difficulty]).includes(input)
+    )
     .sort((a, b) =>
       (a.difficulty || 2) - (b.difficulty || 2) ||
       a.name.localeCompare(b.name)
     )
-    .slice(0, focused.name === "customs" ? 24 : 25)
+    .slice(0, isCustom ? 24 : 25)
     .map(d => ({
-      name: d.custom
-        ? `${d.name} - ${
-          ["", "Easy", "Normal", "Hard", "Challenging"][d.difficulty]
-        }`
+      name: isCustom
+        ? `${d.name} - ${difficulties[d.difficulty] || "Normal"}`
         : d.name,
       value: d.name
     }));
 
   if (
-    focused.name === "customs" &&
-    (!input || "random".includes(input))
+    isCustom &&
+    (!input || "randomcustommalady".includes(input))
   ) {
     choices.unshift({
       name: "Random Custom Malady",
@@ -4412,7 +4425,6 @@ async function autocomplete(interaction) {
 
   await interaction.respond(choices.slice(0, 25));
 }
-
 module.exports = {
   start,
   execute,
