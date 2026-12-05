@@ -1728,7 +1728,49 @@ if (
 // ==========================================
 // TURN PROGRESSION
 // ==========================================
+function getEconomyEffects(p) {
+  const defaults = {
+    skillMultiplier: 1,
+    dirtMultiplier: 1,
+    gemMultiplier: 1,
+    luckMultiplier: 1
+  };
 
+  if (
+    !p.guildId ||
+    !p.userId ||
+    p.training ||
+    p.trainingExam ||
+    p.practice ||
+    p.examination ||
+    p.tournament ||
+    p.emergency ||
+    p.task ||
+    p.draft ||
+    p.selectedMalady
+  ) {
+    return defaults;
+  }
+
+  try {
+    return {
+      ...defaults,
+      ...require("./economy.js")
+        .getSurgeryEffects(
+          p.guildId,
+          p.userId,
+          p
+        )
+    };
+  } catch (error) {
+    console.error(
+      "[SURGERY ECONOMY EFFECTS]",
+      error
+    );
+
+    return defaults;
+  }
+}
 function advanceTurn(
   p,
   tool,
@@ -1773,10 +1815,14 @@ function advanceTurn(
 
   if (bleeding > 0 || p.incisions > 0) {
     if (tool !== "antiseptic" || !worked) {
-      p.dirt +=
-        p.condition === "Absolutely Filthy"
-          ? 0.45
-          : 0.15;
+const effects = getEconomyEffects(p);
+
+p.dirt +=
+  (
+    p.condition === "Absolutely Filthy"
+      ? 0.45
+      : 0.15
+  ) * effects.dirtMultiplier;
     }
 
     if (p.dirt >= 3) {
@@ -1837,14 +1883,22 @@ function advanceTurn(
 // ==========================================
 
 function skillFailRate(p) {
-if (p.training || p.examination) return 0;
+  if (p.training || p.examination) return 0;
 
   const base =
     CONFIG.baseSkillFail +
     (100 - CONFIG.surgeonSkill) * 0.0015;
 
-  return limit(
+  const rate = limit(
     base * (1 + (100 - p.visibility) / 100),
+    0,
+    0.10
+  );
+
+  const effects = getEconomyEffects(p);
+
+  return limit(
+    rate * effects.skillMultiplier,
     0,
     0.10
   );
@@ -3150,7 +3204,12 @@ async function updatePanel(interaction, p) {
   const avatar = interaction.client.user.displayAvatarURL({
     size: 256
   });
-
+const rewardText = p.economyReward?.rewarded
+  ? require("./economy.js")
+      .formatSurgeryReward(p.economyReward)
+  : p.economyRewardError
+    ? "Your surgery was successful, but the rewards could not be processed. Please contact an administrator."
+    : "";
   const common = {
 content: null,
     components: buildButtons(p),
@@ -3173,7 +3232,15 @@ content: null,
       .setTitle(title)
       .setDescription(`**Patient:** ${patientName}`)
       .setThumbnail(avatar)
-      .setImage(`attachment://${filename}`);
+if (rewardText) {
+  embed.addFields({
+    name: "Rewards Received",
+    value: rewardText.replace(
+      "**Surgery Rewards**\n",
+      ""
+    )
+  });
+}
 
     return await interaction.editReply({
       ...common,
@@ -3190,10 +3257,15 @@ content: null,
       .setTitle(title)
       .setThumbnail(avatar);
 
-    fallback.setDescription(
-      `**Patient:** ${patientName}\n\n` +
-      fallback.data.description
-    );
+fallback.setDescription(
+  `**Patient:** ${patientName}\n\n` +
+  fallback.data.description +
+  (
+    rewardText
+      ? `\n\n${rewardText}`
+      : ""
+  )
+);
 
         return await interaction.editReply({
       ...common,
@@ -3653,12 +3725,31 @@ if (cureCommitted) {
   }).catch(console.error);
 }
     }
+if (
+  patient.finished &&
+  patient.success &&
+  (!patient.targetId || cureCommitted) &&
+  !patient.selectedMalady
+) {
+  try {
+    patient.economyReward =
+      await require("./economy.js")
+        .grantSurgeryReward(patient);
+  } catch (error) {
+    console.error("[SURGERY REWARD]", error);
 
+    patient.economyRewardError = true;
+  }
+}
     // UPDATE THE SAME MESSAGE
 
 await updatePanel(interaction, patient);
   } catch (error) {
-    if (previousState && !cureCommitted) {
+if (
+  previousState &&
+  !cureCommitted &&
+  !patient.economyReward?.rewarded
+) {
       Object.assign(patient, previousState);
     }
 
