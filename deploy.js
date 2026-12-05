@@ -304,15 +304,22 @@ new SlashCommandBuilder()
       .setRequired(true)
   ),
 
-  new SlashCommandBuilder()
+new SlashCommandBuilder()
   .setName("train-e")
   .setDescription("Practice surgery with step-by-step guidance")
   .setDMPermission(false)
   .addStringOption(option =>
     option
       .setName("malady")
-      .setDescription("Select a diagnosis to practice")
-      .setRequired(true)
+      .setDescription("Select an original Growtopia malady")
+      .setRequired(false)
+      .setAutocomplete(true)
+  )
+  .addStringOption(option =>
+    option
+      .setName("customs")
+      .setDescription("Select a custom malady")
+      .setRequired(false)
       .setAutocomplete(true)
   ),
 new SlashCommandBuilder()
