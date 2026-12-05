@@ -16,6 +16,7 @@ const examination = require("./feature/examination.js");
 const emergency = require("./feature/emergency.js");
 const task = require("./feature/task.js");
 const tournament = require("./feature/tournament.js");
+const economy = require("./feature/economy.js");
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -31,7 +32,7 @@ emergency.start();
 tournament.start();
 task.start(client);
   console.log(`${readyClient.user.tag} is online.`);
-
+economy.start(client);
   readyClient.user.setActivity("The Growtopia Surg-E Bot", {
     type: ActivityType.Playing
   });
@@ -44,7 +45,34 @@ client.on(Events.InteractionCreate, async interaction => {
 ) {
     return await cook.autocomplete(interaction);
 }
-  try {
+try {
+    if (
+      (
+        (
+          interaction.isChatInputCommand() ||
+          interaction.isAutocomplete()
+        ) &&
+        [
+          "balance",
+          "inventory",
+          "shop",
+          "trade",
+          "pay",
+          "economy"
+        ].includes(interaction.commandName)
+      ) ||
+      (
+        (
+          interaction.isButton() ||
+          interaction.isStringSelectMenu() ||
+          interaction.isModalSubmit()
+        ) &&
+        interaction.customId?.startsWith("eco:")
+      )
+    ) {
+      return await economy.handleInteraction(interaction);
+    }
+
     const SURGERY_CHANNEL = "1578281741343522826";
 
 const isAdmin =
@@ -234,6 +262,31 @@ case "help": {
   inline: false
 },
               {
+  name: "/balance",
+  value: "View your World Locks, Gems and Caduceus balance.",
+  inline: false
+},
+{
+  name: "/inventory",
+  value: "View your items, equipment and consumables.",
+  inline: false
+},
+{
+  name: "/shop",
+  value: "Purchase items, exchange Caduceus and access the player marketplace.",
+  inline: false
+},
+{
+  name: "/trade",
+  value: "Securely trade items and World Locks with other members.",
+  inline: false
+},
+{
+  name: "/pay",
+  value: "Transfer World Locks to another member.",
+  inline: false
+},
+              {
                 name: "/help",
                 value: "Display all available commands and their features.",
                 inline: false
@@ -327,6 +380,7 @@ client.on("messageDelete", async message => {
   await emergency.handleMessageDelete(message);
   await tournament.handleMessageDelete(message);
   await task.handleMessageDelete(message);
+  await economy.handleMessageDelete(message);
 });
 
 client.on("messageDeleteBulk", async messages => {
@@ -335,6 +389,7 @@ client.on("messageDeleteBulk", async messages => {
   await emergency.handleMessageDeleteBulk(messages);
   await tournament.handleMessageDeleteBulk(messages);
   await task.handleMessageDeleteBulk(messages);
+  await economy.handleMessageDeleteBulk(messages);
 });
 
 client.on("error", console.error);
