@@ -3,7 +3,8 @@ require("dotenv").config();
 const {
   REST,
   Routes,
-  SlashCommandBuilder
+  SlashCommandBuilder,
+PermissionFlagsBits
 } = require("discord.js");
 
 const maladies = [
@@ -21,6 +22,100 @@ const maladies = [
 ];
 
 const commands = [
+    new SlashCommandBuilder()
+    .setName("balance")
+    .setDescription("View your economy balance")
+    .addUserOption(option =>
+      option
+        .setName("user")
+        .setDescription("View another member's balance")
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("inventory")
+    .setDescription("View your items, equipment and consumables"),
+
+  new SlashCommandBuilder()
+    .setName("shop")
+    .setDescription("Access the Gem Store, Caduceus Exchange and Marketplace"),
+
+  new SlashCommandBuilder()
+    .setName("trade")
+    .setDescription("Trade items and World Locks with another member")
+    .addUserOption(option =>
+      option
+        .setName("user")
+        .setDescription("Select a member to trade with")
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("pay")
+    .setDescription("Transfer World Locks to another member")
+    .addUserOption(option =>
+      option
+        .setName("user")
+        .setDescription("Select the recipient")
+        .setRequired(true)
+    )
+    .addIntegerOption(option =>
+      option
+        .setName("amount")
+        .setDescription("Amount of World Locks to transfer")
+        .setMinValue(1)
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("economy")
+    .setDescription("Manage a member's economy account")
+    .setDefaultMemberPermissions(
+      PermissionFlagsBits.Administrator
+    )
+    .addUserOption(option =>
+      option
+        .setName("user")
+        .setDescription("Select a member")
+        .setRequired(true)
+    )
+    .addStringOption(option =>
+      option
+        .setName("action")
+        .setDescription("Select an economy action")
+        .setRequired(true)
+        .addChoices(
+          { name: "View Account", value: "view" },
+          { name: "Add", value: "add" },
+          { name: "Remove", value: "remove" },
+          { name: "Set", value: "set" }
+        )
+    )
+    .addStringOption(option =>
+      option
+        .setName("currency")
+        .setDescription("Select a currency")
+        .setRequired(false)
+        .addChoices(
+          { name: "World Locks", value: "wls" },
+          { name: "Gems", value: "gems" },
+          { name: "Caduceus", value: "caduceus" }
+        )
+    )
+    .addStringOption(option =>
+      option
+        .setName("item")
+        .setDescription("Select an inventory item")
+        .setAutocomplete(true)
+        .setRequired(false)
+    )
+    .addIntegerOption(option =>
+      option
+        .setName("amount")
+        .setDescription("Amount to add, remove or set")
+        .setMinValue(0)
+        .setRequired(false)
+    ),
   new SlashCommandBuilder()
     .setName("surgery")
     .setDescription("Practice Growtopia surgery")
