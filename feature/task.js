@@ -12,7 +12,7 @@ const sharp = require("sharp");
 const { randomUUID } = require("crypto");
 
 const TASK_CHANNEL_ID = "1578591201756708874";
-
+const TASK_SURGERY_CHANNEL_ID = "1578281741343522826";
 const DATABASE_FILE = path.join(
   __dirname,
   "task.json"
@@ -2023,7 +2023,7 @@ function createSession(
     interaction,
     task
   );
-
+patient.targetName = `Daily Task Patient Task ${task.id}`;
   const exclusive =
     task.type === "exclusive"
       ? getExclusiveDiagnosis(
@@ -2038,7 +2038,7 @@ function createSession(
     taskType: task.type,
 
     guildId: interaction.guildId,
-    channelId: interaction.channelId,
+channelId: TASK_SURGERY_CHANNEL_ID,
 
     userId: interaction.user.id,
     username: interaction.user.username,
@@ -3663,197 +3663,43 @@ function normalizeExclusiveRequirements(
   }
 }
 
-async function renderSurgeryHeader(
-  session,
-  width
-) {
-  const canvas = createCanvas();
-
+function taskSurgeryContent(session) {
   const progress = getProgress(
     session.guildId,
     session.userId
   );
 
-  canvas.heading(
-    `Daily Task ${session.taskId}/${progress?.total || 1}`,
-    session.username.slice(0, 30)
+  const task = progress?.tasks.find(
+    item => item.id === session.taskId
   );
 
-  if (
-    session.taskType ===
-    "exclusive"
-  ) {
-    const exclusive =
-      getExclusiveDiagnosis(
-        session.exclusiveId
-      );
+  const lines = [
+    `<@${session.userId}>`,
+    `**Task ${session.taskId}:** ${session.task.description}`,
+    `**Progress:** ${task?.current || 0}/${task?.required || session.task.required}`
+  ];
 
-    canvas.centered(
-      "TASK EXCLUSIVE",
-      COLORS.purple,
-      30
+  if (session.taskType === "exclusive") {
+    lines.push(
+      `**Surgical repairs:** ${session.repairsCompleted}/${session.repairsRequired}`
     );
 
-    canvas.paragraph(
-      exclusive?.name ||
-        session.task.diagnosis,
-      COLORS.white,
-      35
-    );
-
-    canvas.status(
-      "Surgical Repairs",
-      `${session.repairsCompleted}/${session.repairsRequired}`,
-      COLORS.yellow
-    );
-
-    canvas.progressBar(
-      session.repairsCompleted,
-      session.repairsRequired,
-      COLORS.purple
-    );
-
-    const requirements =
-      getRemainingRequirements(
-        session
-      );
-
-    if (requirements.length) {
-      canvas.paragraph(
-        "Additional Treatment Requirements",
-        COLORS.yellow,
-        27
-      );
-
-      for (
-        const requirement of
-        requirements
-      ) {
-        canvas.status(
-          getToolName(
-            requirement.tool
-          ),
-
-          `${requirement.current}/${requirement.required}`,
-
-          COLORS.blue
-        );
-      }
-    } else {
-      canvas.centered(
-        "All additional requirements completed.",
-        COLORS.green,
-        25
+    for (const requirement of getRemainingRequirements(session)) {
+      lines.push(
+        `${getToolName(requirement.tool)}: ${requirement.current}/${requirement.required}`
       );
     }
-  } else {
-    canvas.paragraph(
-      session.task.description,
-      COLORS.white,
-      27
-    );
   }
 
-  const current =
-    progress?.tasks.find(
-      task =>
-        task.id === session.taskId
-    );
-
-  if (current) {
-    canvas.status(
-      "Daily Task Progress",
-      `${current.current}/${current.required}`,
-      COLORS.green
-    );
-  }
-
-  if (session.feedback) {
-    canvas.paragraph(
-      session.feedback,
-      COLORS.blue,
-      25
-    );
-  }
-
-  const buffer =
-    await canvas.render();
-
-  return sharp(buffer)
-    .resize({
-      width
-    })
-    .png()
-    .toBuffer();
+  return lines.join("\n");
 }
 
-async function renderTaskSurgery(
-  session
-) {
-  const engine =
-    getEngine();
-
-  const patientImage =
-    await engine.renderSurgeryImage(
-      session.patient
-    );
-
-  const patientMetadata =
-    await sharp(
-      patientImage
-    ).metadata();
-
-  const width =
-    patientMetadata.width || 960;
-
-  const patientHeight =
-    patientMetadata.height || 600;
-
-  const header =
-    await renderSurgeryHeader(
-      session,
-      width
-    );
-
-  const headerMetadata =
-    await sharp(header).metadata();
-
-  const headerHeight =
-    headerMetadata.height;
-
-  const combined =
-    await sharp({
-      create: {
-        width,
-
-        height:
-          headerHeight +
-          patientHeight,
-
-        channels: 4,
-
-        background:
-          COLORS.background
-      }
-    })
-      .composite([
-        {
-          input: header,
-          top: 0,
-          left: 0
-        },
-        {
-          input: patientImage,
-          top: headerHeight,
-          left: 0
-        }
-      ])
-      .png()
-      .toBuffer();
-
-  return addEntertainmentFooter(
-    combined
+async function renderTaskSurgery(session) {
+  const buffer = await getEngine().renderSurgeryImage(
+    session.patient
   );
+
+  return addEntertainmentFooter(buffer);
 }
 
 async function renderTaskResult(
@@ -4121,9 +3967,10 @@ async function updateSessionMessage(
     imagePayload(
       buffer,
 
-      getTaskToolButtons(
-        session
-      )
+getTaskToolButtons(
+  session
+),
+taskSurgeryContent(session)
     )
   );
 }
@@ -4631,10 +4478,10 @@ async function beginTask(
     );
   }
 
-  if (
-    interaction.channelId !==
-    TASK_CHANNEL_ID
-  ) {
+if (
+  interaction.channelId !== TASK_CHANNEL_ID &&
+  interaction.channelId !== TASK_SURGERY_CHANNEL_ID
+) {
     return replyPrivate(
       interaction,
       `Daily tasks are available in <#${TASK_CHANNEL_ID}>.`
@@ -4807,9 +4654,9 @@ async function beginTask(
   session.busy = true;
 
   try {
-    await interaction.deferReply({
-      ephemeral: false
-    });
+await interaction.deferReply({
+  ephemeral: true
+});
 
     const buffer =
       await renderTaskSurgery(
@@ -4836,19 +4683,29 @@ async function beginTask(
       });
     }
 
-    const message =
-      await interaction.editReply(
-        imagePayload(
-          buffer,
+const channel = await interaction.guild.channels.fetch(
+  TASK_SURGERY_CHANNEL_ID
+);
 
-          getTaskToolButtons(
-            session
-          ),
+if (!channel?.isTextBased() || typeof channel.send !== "function") {
+  throw new Error("Task surgery channel is unavailable");
+}
 
-          `<@${session.userId}>`
-        )
-      );
+if (session.finished || getCurrentCycle()?.id !== session.cycleId) {
+  releaseSession(session);
 
+  return interaction.editReply({
+    content: "This daily task has expired."
+  });
+}
+
+const message = await channel.send(
+  imagePayload(
+    buffer,
+    getTaskToolButtons(session),
+    taskSurgeryContent(session)
+  )
+);
     session.message =
       message;
 
@@ -4869,9 +4726,23 @@ async function beginTask(
       return;
     }
 
-    session.busy = false;
+session.busy = false;
 
-    return message;
+await interaction.editReply({
+  content: `Your task surgery is ready in <#${TASK_SURGERY_CHANNEL_ID}>.`,
+  components: [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel("Go to Surgery")
+        .setStyle(ButtonStyle.Link)
+        .setURL(message.url)
+    )
+  ]
+}).catch(error =>
+  console.error("[TASK] Navigation reply:", error)
+);
+
+return message;
   } catch (error) {
     releaseSession(session);
 
@@ -5040,10 +4911,10 @@ async function handlePersonalButton(
     );
   }
 
-  if (
-    interaction.channelId !==
-    TASK_CHANNEL_ID
-  ) {
+if (
+  interaction.channelId !== TASK_CHANNEL_ID &&
+  interaction.channelId !== TASK_SURGERY_CHANNEL_ID
+) {
     return replyPrivate(
       interaction,
       `Daily tasks are available in <#${TASK_CHANNEL_ID}>.`
