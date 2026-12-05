@@ -643,7 +643,18 @@ function getPlayerAvailability(
         "Complete your emergency before joining."
     };
   }
-
+  if (
+    require("./task.js").isTaskActive(
+      guildId,
+      userId
+    )
+  ) {
+    return {
+      available: false,
+      reason:
+        "Complete your active daily task surgery before joining."
+    };
+  }
   return {
     available: true,
     reason: null
