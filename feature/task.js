@@ -1,4 +1,5 @@
 const {
+  EmbedBuilder,
   AttachmentBuilder,
   ActionRowBuilder,
   ButtonBuilder,
@@ -28,8 +29,8 @@ const CONFIG = {
   resetInterval: 24 * 60 * 60 * 1000,
   checkInterval: 30000,
   sessionTimeout: 15 * 60 * 1000,
-  normalMinimum: 5,
-  normalMaximum: 15,
+  normalMinimum: 3,
+  normalMaximum: 5,
   hardMinimum: 2,
   hardMaximum: 5,
   exclusiveMinimum: 1,
@@ -692,7 +693,7 @@ const EXCLUSIVE_DIAGNOSES = [
     shattered: 0,
     temp: 102.5,
     fever: 0.4,
-    dirt: 4,
+    dirt: 3,
     visibility: 50,
     cuts: 3,
     repairs: 2,
@@ -1016,10 +1017,11 @@ let clientInstance = null;
 let scheduler = null;
 let initialized = false;
 let rotatingTasks = false;
+let schedulerBusy = false;
 let weatherBase64 = null;
 
 let database = {
-  version: 1,
+  version: 2,
   cycle: null,
   panel: {
     channelId: TASK_CHANNEL_ID,
@@ -1036,15 +1038,12 @@ function createId() {
 }
 
 function clone(value) {
-  return JSON.parse(
-    JSON.stringify(value)
-  );
+  return JSON.parse(JSON.stringify(value));
 }
 
 function randomInt(min, max) {
   return Math.floor(
-    Math.random() *
-    (max - min + 1)
+    Math.random() * (max - min + 1)
   ) + min;
 }
 
@@ -1054,10 +1053,7 @@ function pick(array) {
   }
 
   return array[
-    randomInt(
-      0,
-      array.length - 1
-    )
+    randomInt(0, array.length - 1)
   ];
 }
 
@@ -1116,7 +1112,7 @@ function loadDatabase() {
     }
 
     database = {
-      version: 1,
+      version: 2,
       cycle: saved.cycle || null,
       panel: saved.panel || {
         channelId: TASK_CHANNEL_ID,
@@ -1137,11 +1133,7 @@ function saveDatabase() {
 
   fs.writeFileSync(
     temporary,
-    JSON.stringify(
-      database,
-      null,
-      2
-    ),
+    JSON.stringify(database, null, 2),
     "utf8"
   );
 
@@ -1152,10 +1144,8 @@ function saveDatabase() {
 }
 
 function getCompatibleDiagnoses(pool) {
-  const engine = getEngine();
-
   const names = new Set(
-    engine.diagnoses.map(
+    getEngine().diagnoses.map(
       diagnosis => diagnosis.name
     )
   );
@@ -1192,83 +1182,20 @@ function getDifficultyColor(difficulty) {
       return COLORS.blue;
   }
 }
-function generateAdvancedTask(
-  hardDiagnosis,
-  hardAmount
-) {
-  if (Math.random() < 0.5) {
-    return {
-      id: 2,
-      type: "hard",
-      title: "Advanced Surgery",
-      difficulty: "Hard",
-      diagnosis: hardDiagnosis,
-      required: hardAmount,
-      description:
-        `Successfully treat ${hardDiagnosis} ${hardAmount} times.`
-    };
-  }
 
-  const challenges = [
-    {
-      licenseId: "intern",
-      licenseName: "Medical Intern",
-      minimumScore: 70,
-      required: 2
-    },
-    {
-      licenseId: "intern",
-      licenseName: "Medical Intern",
-      minimumScore: 90,
-      required: 1
-    },
-    {
-      licenseId: "licensed",
-      licenseName: "Licensed Surgeon",
-      minimumScore: 75,
-      required: 1
-    },
-    {
-      licenseId: "licensed",
-      licenseName: "Licensed Surgeon",
-      minimumScore: 85,
-      required: 1
-    },
-    {
-      licenseId: null,
-      licenseName: null,
-      minimumScore: 80,
-      required: 2
-    },
-    {
-      licenseId: null,
-      licenseName: null,
-      minimumScore: 90,
-      required: 1
-    }
-  ];
-
-  const challenge = pick(challenges);
-
-  const examName = challenge.licenseName
-    ? `${challenge.licenseName} examination`
-    : "examination";
-
-  return {
-    id: 2,
-    type: "examination",
-    title: "Examination Challenge",
-    difficulty: "Hard",
-    licenseId: challenge.licenseId,
-    minimumScore: challenge.minimumScore,
-    required: challenge.required,
-    description:
-      `Complete ${challenge.required} ${examName}${challenge.required > 1 ? "s" : ""} with a score of at least ${challenge.minimumScore}%. Practice examinations are accepted.`
-  };
-}
 function generateDailyTasks(previous = null) {
   const now = Date.now();
 
+  return {
+    id: createId(),
+    number: (previous?.number || 0) + 1,
+    createdAt: now,
+    expiresAt: now + CONFIG.resetInterval,
+    personal: true
+  };
+}
+
+function generatePersonalTasks() {
   const normalPool =
     getCompatibleDiagnoses(
       NORMAL_DIAGNOSES
@@ -1288,110 +1215,98 @@ function generateDailyTasks(previous = null) {
   const exclusivePool =
     EXCLUSIVE_DIAGNOSES.filter(
       diagnosis =>
-        availableNames.has(
-          diagnosis.base
-        )
+        availableNames.has(diagnosis.base)
     );
 
-  if (
-    !normalPool.length ||
-    !hardPool.length ||
-    !exclusivePool.length
-  ) {
+  if (!normalPool.length) {
     throw new Error(
-      "Compatible daily task diagnoses are missing."
+      "Compatible normal diagnoses are missing."
     );
   }
 
-  const previousHard =
-    previous?.tasks?.[1]?.diagnosis;
+  if (Math.random() < 0.25) {
+    const minimumScore = pick([
+      65,
+      70,
+      75,
+      80
+    ]);
 
-  const previousExclusive =
-    previous?.tasks?.[2]?.exclusiveId;
+    return [
+      {
+        id: 1,
+        type: "examination",
+        title: "Examination Challenge",
+        difficulty: "Challenging",
+        licenseId: null,
+        minimumScore,
+        required: 1,
+        description:
+          `Complete an examination with a score of at least ${minimumScore}%. Practice examinations are accepted.`
+      }
+    ];
+  }
 
-  const filteredHard =
-    hardPool.filter(
-      name => name !== previousHard
-    );
-
-  const filteredExclusive =
-    exclusivePool.filter(
-      diagnosis =>
-        diagnosis.id !== previousExclusive
-    );
-
-  const hardDiagnosis = pick(
-    filteredHard.length
-      ? filteredHard
-      : hardPool
-  );
-
-  const exclusive = pick(
-    filteredExclusive.length
-      ? filteredExclusive
-      : exclusivePool
-  );
+  const taskCount = randomInt(1, 3);
 
   const normalAmount = randomInt(
     CONFIG.normalMinimum,
     CONFIG.normalMaximum
   );
 
-  const hardAmount = randomInt(
-    CONFIG.hardMinimum,
-    CONFIG.hardMaximum
-  );
+  const tasks = [
+    {
+      id: 1,
+      type: "normal",
+      title: "Daily Surgery",
+      difficulty: "Normal",
+      diagnosis: null,
+      required: normalAmount,
+      description:
+        `Successfully complete ${normalAmount} normal surgeries.`
+    }
+  ];
 
-  const exclusiveAmount =
-    exclusive.difficulty === "Nightmare"
-      ? 1
-      : exclusive.difficulty === "Extreme"
-        ? randomInt(1, 2)
-        : randomInt(
-            CONFIG.exclusiveMinimum,
-            CONFIG.exclusiveMaximum
-          );
+  if (
+    taskCount >= 2 &&
+    hardPool.length
+  ) {
+    const diagnosis = pick(hardPool);
+    const required = randomInt(1, 3);
 
-  return {
-    id: createId(),
+    tasks.push({
+      id: tasks.length + 1,
+      type: "hard",
+      title: "Advanced Surgery",
+      difficulty: "Hard",
+      diagnosis,
+      required,
+      description:
+        `Successfully treat ${diagnosis} ${required} ${required === 1 ? "time" : "times"}.`
+    });
+  }
 
-    number:
-      (previous?.number || 0) + 1,
+  if (
+    taskCount >= 3 &&
+    exclusivePool.length
+  ) {
+    const exclusive = pick(exclusivePool);
 
-    createdAt: now,
+    tasks.push({
+      id: tasks.length + 1,
+      type: "exclusive",
+      title: "Task Exclusive",
+      difficulty: exclusive.difficulty,
+      exclusiveId: exclusive.id,
+      diagnosis:
+        `${exclusive.name} (Task Exclusive)`,
+      required: 1,
+      description:
+        `Successfully treat ${exclusive.name}.`
+    });
+  }
 
-    expiresAt:
-      now + CONFIG.resetInterval,
-
-    tasks: [
-      {
-        id: 1,
-        type: "normal",
-        title: "Normal Surgery",
-        difficulty: "Normal",
-        diagnosis: null,
-        required: normalAmount,
-        description:
-          `Successfully complete ${normalAmount} normal surgeries.`
-      },
-generateAdvancedTask(
-  hardDiagnosis,
-  hardAmount
-),
-      {
-        id: 3,
-        type: "exclusive",
-        title: "Task Exclusive",
-        difficulty: exclusive.difficulty,
-        exclusiveId: exclusive.id,
-        diagnosis:
-          `${exclusive.name} (Task Exclusive)`,
-        required: exclusiveAmount,
-        description:
-          `Successfully treat ${exclusive.name} ${exclusiveAmount} ${exclusiveAmount === 1 ? "time" : "times"}.`
-      }
-    ]
-  };
+  return tasks;
 }
 
 function getCurrentCycle() {
@@ -1399,12 +1314,7 @@ function getCurrentCycle() {
 
   if (
     !database.cycle ||
-    !Array.isArray(
-      database.cycle.tasks
-    ) ||
-    database.cycle.tasks.length !== 3 ||
-    Date.now() >=
-      database.cycle.expiresAt
+    Date.now() >= database.cycle.expiresAt
   ) {
     return null;
   }
@@ -1427,30 +1337,68 @@ function getProgressRecord(
     userId
   );
 
-  let record =
-    database.progress[key];
+  let record = database.progress[key];
 
   if (
     !record ||
     record.cycleId !== cycle.id
   ) {
+    const tasks = generatePersonalTasks();
+
     record = {
       cycleId: cycle.id,
-      counts: {
-        1: 0,
-        2: 0,
-        3: 0
-      },
-      completed: {
-        1: false,
-        2: false,
-        3: false
-      },
+      tasks,
+      counts: {},
+      completed: {},
       updatedAt: Date.now()
     };
 
-    database.progress[key] =
-      record;
+    for (const task of tasks) {
+      record.counts[task.id] = 0;
+      record.completed[task.id] = false;
+    }
+
+    database.progress[key] = record;
+
+    try {
+      saveDatabase();
+    } catch (error) {
+      delete database.progress[key];
+      throw error;
+    }
+  } else if (
+    !Array.isArray(record.tasks) ||
+    !record.tasks.length
+  ) {
+    const hasProgress = Object.values(
+      record.counts || {}
+    ).some(count => Number(count) > 0);
+
+    record.tasks =
+      hasProgress &&
+      Array.isArray(cycle.tasks) &&
+      cycle.tasks.length
+        ? clone(cycle.tasks)
+        : generatePersonalTasks();
+
+    record.counts =
+      record.counts || {};
+
+    record.completed =
+      record.completed || {};
+
+    for (const task of record.tasks) {
+      record.counts[task.id] = Math.min(
+        task.required,
+        Number(record.counts[task.id]) || 0
+      );
+
+      record.completed[task.id] =
+        record.counts[task.id] >=
+        task.required;
+    }
+
+    saveDatabase();
   }
 
   return record;
@@ -1459,31 +1407,46 @@ function getProgressRecord(
 function getProgress(guildId, userId) {
   const cycle = getCurrentCycle();
 
+  if (!cycle) {
+    return null;
+  }
+
   const record = getProgressRecord(
     guildId,
     userId
   );
 
-  if (!cycle || !record) {
+  if (!record) {
     return null;
   }
 
-  const tasks = cycle.tasks.map(
-    task => {
-      const current = Math.min(
-        task.required,
-        Number(
-          record.counts[task.id]
-        ) || 0
-      );
+  let previousCompleted = true;
 
-      return {
-        ...clone(task),
-        current,
-        completed:
-          current >= task.required
-      };
-    }
+  const tasks = record.tasks.map(task => {
+    const current = Math.min(
+      task.required,
+      Number(record.counts[task.id]) || 0
+    );
+
+    const completed =
+      current >= task.required;
+
+    const unlocked =
+      previousCompleted;
+
+    previousCompleted =
+      previousCompleted && completed;
+
+    return {
+      ...clone(task),
+      current,
+      completed,
+      unlocked
+    };
+  });
+
+  const activeTask = tasks.find(
+    task => !task.completed
   );
 
   return {
@@ -1491,9 +1454,14 @@ function getProgress(guildId, userId) {
     cycleNumber: cycle.number,
     expiresAt: cycle.expiresAt,
     tasks,
+    total: tasks.length,
     completed: tasks.filter(
       task => task.completed
-    ).length
+    ).length,
+    activeTaskId:
+      activeTask?.id || null,
+    allCompleted:
+      tasks.every(task => task.completed)
   };
 }
 
@@ -1512,6 +1480,25 @@ function isTaskCompleted(
       task =>
         task.id === taskId &&
         task.completed
+    )
+  );
+}
+
+function isTaskUnlocked(
+  guildId,
+  userId,
+  taskId
+) {
+  const progress = getProgress(
+    guildId,
+    userId
+  );
+
+  return Boolean(
+    progress?.tasks.find(
+      task =>
+        task.id === taskId &&
+        task.unlocked
     )
   );
 }
@@ -1536,7 +1523,12 @@ function recordTaskCompletion(
     };
   }
 
-  const task = cycle.tasks.find(
+  const record = getProgressRecord(
+    guildId,
+    userId
+  );
+
+  const task = record?.tasks.find(
     item => item.id === taskId
   );
 
@@ -1547,8 +1539,21 @@ function recordTaskCompletion(
     };
   }
 
+  if (
+    !isTaskUnlocked(
+      guildId,
+      userId,
+      taskId
+    )
+  ) {
+    return {
+      counted: false,
+      reason: "locked"
+    };
+  }
+
   const processedKey =
-    `${guildId}:${userId}:${cycleId}:${taskId}:${surgeryId}`;
+    `${guildId}:${userId}:${cycleId}:${surgeryId}`;
 
   if (
     database.processedSurgeries[
@@ -1560,11 +1565,6 @@ function recordTaskCompletion(
       reason: "duplicate"
     };
   }
-
-  const record = getProgressRecord(
-    guildId,
-    userId
-  );
 
   if (
     record.counts[taskId] >=
@@ -1579,18 +1579,16 @@ function recordTaskCompletion(
   const backup = clone(database);
 
   try {
-    record.counts[taskId] =
-      Math.min(
-        task.required,
-        record.counts[taskId] + 1
-      );
+    record.counts[taskId] = Math.min(
+      task.required,
+      (Number(record.counts[taskId]) || 0) + 1
+    );
 
     record.completed[taskId] =
       record.counts[taskId] >=
       task.required;
 
-    record.updatedAt =
-      Date.now();
+    record.updatedAt = Date.now();
 
     database.processedSurgeries[
       processedKey
@@ -1600,19 +1598,12 @@ function recordTaskCompletion(
 
     return {
       counted: true,
-      current:
-        record.counts[taskId],
-      required:
-        task.required,
-      completed:
-        record.completed[taskId],
-      allCompleted:
-        cycle.tasks.every(
-          item =>
-            record.completed[
-              item.id
-            ]
-        )
+      current: record.counts[taskId],
+      required: task.required,
+      completed: record.completed[taskId],
+      allCompleted: record.tasks.every(
+        item => record.completed[item.id]
+      )
     };
   } catch (error) {
     database = backup;
@@ -1642,68 +1633,69 @@ function recordSurgery(patient) {
 
   const cycle = getCurrentCycle();
 
-  if (!cycle) {
-    return [];
-  }
-
   if (
+    !cycle ||
     Number(patient.createdAt) <
-    cycle.createdAt
+      cycle.createdAt
   ) {
     return [];
   }
 
-  const results = [];
+  const progress = getProgress(
+    patient.guildId,
+    patient.userId
+  );
 
-  for (const task of cycle.tasks) {
-    if (task.type === "exclusive") {
-      continue;
-    }
+  const task = progress?.tasks.find(
+    item =>
+      item.id === progress.activeTaskId
+  );
 
-    let qualifies = false;
-
-    if (task.type === "normal") {
-      qualifies =
-        NORMAL_DIAGNOSES.includes(
-          patient.diagnosis
-        );
-    }
-
-    if (task.type === "hard") {
-      qualifies =
-        patient.diagnosis ===
-        task.diagnosis;
-    }
-
-    if (!qualifies) {
-      continue;
-    }
-
-    const result =
-      recordTaskCompletion(
-        patient.guildId,
-        patient.userId,
-        task.id,
-        patient.id,
-        cycle.id
-      );
-
-    if (result.counted) {
-      results.push({
-        taskId: task.id,
-        ...result
-      });
-    }
+  if (!task) {
+    return [];
   }
 
-  return results;
+  let qualifies = false;
+
+  if (task.type === "normal") {
+    qualifies =
+      NORMAL_DIAGNOSES.includes(
+        patient.diagnosis
+      );
+  }
+
+  if (task.type === "hard") {
+    qualifies =
+      patient.diagnosis === task.diagnosis;
+  }
+
+  if (!qualifies) {
+    return [];
+  }
+
+  const result = recordTaskCompletion(
+    patient.guildId,
+    patient.userId,
+    task.id,
+    patient.id,
+    cycle.id
+  );
+
+  return result.counted
+    ? [{
+        taskId: task.id,
+        ...result
+      }]
+    : [];
 }
+
 function recordExamination(result) {
   if (
     !result ||
     !result.id ||
     !result.guildId ||
     !result.userId ||
+    result.aborted ||
     !Number.isFinite(result.score) ||
     !Number.isFinite(result.startedAt) ||
     !Number.isFinite(result.completedAt)
@@ -1713,63 +1705,64 @@ function recordExamination(result) {
 
   const cycle = getCurrentCycle();
 
-  if (!cycle) {
-    return [];
-  }
-
   if (
+    !cycle ||
     result.startedAt < cycle.createdAt ||
     result.completedAt >= cycle.expiresAt
   ) {
     return [];
   }
 
-  const results = [];
+  const progress = getProgress(
+    result.guildId,
+    result.userId
+  );
 
-  for (const task of cycle.tasks) {
-    if (task.type !== "examination") {
-      continue;
-    }
+  const task = progress?.tasks.find(
+    item =>
+      item.id === progress.activeTaskId
+  );
 
-    if (
-      task.licenseId &&
-      result.licenseId !== task.licenseId
-    ) {
-      continue;
-    }
-
-    if (
-      result.score <
-      (task.minimumScore || 0)
-    ) {
-      continue;
-    }
-
-    const completion =
-      recordTaskCompletion(
-        result.guildId,
-        result.userId,
-        task.id,
-        `exam-${result.id}`,
-        cycle.id
-      );
-
-    if (completion.counted) {
-      results.push({
-        taskId: task.id,
-        ...completion
-      });
-    }
+  if (
+    !task ||
+    task.type !== "examination"
+  ) {
+    return [];
   }
 
-  return results;
+  if (
+    task.licenseId &&
+    result.licenseId !== task.licenseId
+  ) {
+    return [];
+  }
+
+  if (
+    result.score < task.minimumScore
+  ) {
+    return [];
+  }
+
+  const completion =
+    recordTaskCompletion(
+      result.guildId,
+      result.userId,
+      task.id,
+      `exam-${result.id}`,
+      cycle.id
+    );
+
+  return completion.counted
+    ? [{
+        taskId: task.id,
+        ...completion
+      }]
+    : [];
 }
+
 function getSession(guildId, userId) {
   return sessions.get(
-    getUserKey(
-      guildId,
-      userId
-    )
+    getUserKey(guildId, userId)
   ) || null;
 }
 
@@ -1780,21 +1773,12 @@ function isTaskActive(guildId, userId) {
   );
 
   return Boolean(
-    session &&
-    !session.finished
+    session && !session.finished
   );
 }
 
-function getAvailability(
-  guildId,
-  userId
-) {
-  if (
-    isTaskActive(
-      guildId,
-      userId
-    )
-  ) {
+function getAvailability(guildId, userId) {
+  if (isTaskActive(guildId, userId)) {
     return "You already have an active task surgery.";
   }
 
@@ -1818,21 +1802,14 @@ function getAvailability(
       "./tournament.js",
       "isTournamentActive",
       "You are currently participating in a tournament."
-    ],
-    [
-      "./surgdraft.js",
-      "isDraftActive",
-      "You are currently participating in a surgical draft."
     ]
   ];
 
-  for (
-    const [
-      filename,
-      functionName,
-      message
-    ] of checks
-  ) {
+  for (const [
+    filename,
+    functionName,
+    message
+  ] of checks) {
     const fullPath = path.join(
       __dirname,
       filename
@@ -1842,14 +1819,11 @@ function getAvailability(
       continue;
     }
 
-    const feature = require(
-      filename
-    );
+    const feature = require(filename);
 
     if (
-      typeof feature[
-        functionName
-      ] !== "function"
+      typeof feature[functionName] !==
+      "function"
     ) {
       throw new Error(
         `${filename} is missing ${functionName}.`
@@ -1875,22 +1849,20 @@ function createExclusivePatient(
 ) {
   const engine = getEngine();
 
-  const patient =
-    engine.createPatient(
-      interaction.user.id,
-      interaction.user.username,
-      interaction.guildId,
-      null,
-      null,
-      exclusive.base
-    );
+  const patient = engine.createPatient(
+    interaction.user.id,
+    interaction.user.username,
+    interaction.guildId,
+    null,
+    null,
+    exclusive.base
+  );
 
   patient.id = createId();
 
   patient.task = true;
   patient.taskExclusive = true;
-  patient.taskExclusiveId =
-    exclusive.id;
+  patient.taskExclusiveId = exclusive.id;
 
   patient.taskDisplayDiagnosis =
     `${exclusive.name} (Task Exclusive)`;
@@ -1905,31 +1877,18 @@ function createExclusivePatient(
     "Task Exclusive Patient";
 
   patient.maladyId = null;
-
   patient.type = "operation";
 
-  patient.blood =
-    exclusive.blood;
-
-  patient.bleeding =
-    exclusive.bleeding;
-
+  patient.blood = exclusive.blood;
+  patient.bleeding = exclusive.bleeding;
   patient.incisionBleeding = 0;
 
-  patient.broken =
-    exclusive.broken;
+  patient.broken = exclusive.broken;
+  patient.shattered = exclusive.shattered;
 
-  patient.shattered =
-    exclusive.shattered;
-
-  patient.temp =
-    exclusive.temp;
-
-  patient.fever =
-    exclusive.fever;
-
-  patient.dirt =
-    exclusive.dirt;
+  patient.temp = exclusive.temp;
+  patient.fever = exclusive.fever;
+  patient.dirt = exclusive.dirt;
 
   patient.visibility =
     exclusive.visibility;
@@ -1943,17 +1902,14 @@ function createExclusivePatient(
     exclusive.heartRisk;
 
   patient.heartStopped =
-    Boolean(
-      exclusive.heartStopped
-    );
+    Boolean(exclusive.heartStopped);
 
   patient.heartTurns = 0;
 
   patient.condition =
     exclusive.condition || null;
 
-  patient.conditionRevealed =
-    false;
+  patient.conditionRevealed = false;
 
   patient.sleep = 0;
   patient.diagnosed = false;
@@ -2000,6 +1956,12 @@ function createTaskPatient(
     );
   }
 
+  if (task.type === "examination") {
+    throw new Error(
+      "Examination tasks must be completed through /examination."
+    );
+  }
+
   const engine = getEngine();
 
   const diagnosis =
@@ -2017,15 +1979,14 @@ function createTaskPatient(
     );
   }
 
-  const patient =
-    engine.createPatient(
-      interaction.user.id,
-      interaction.user.username,
-      interaction.guildId,
-      null,
-      null,
-      diagnosis
-    );
+  const patient = engine.createPatient(
+    interaction.user.id,
+    interaction.user.username,
+    interaction.guildId,
+    null,
+    null,
+    diagnosis
+  );
 
   patient.id = createId();
 
@@ -2058,11 +2019,10 @@ function createSession(
   task,
   cycle
 ) {
-  const patient =
-    createTaskPatient(
-      interaction,
-      task
-    );
+  const patient = createTaskPatient(
+    interaction,
+    task
+  );
 
   const exclusive =
     task.type === "exclusive"
@@ -2077,17 +2037,11 @@ function createSession(
     taskId: task.id,
     taskType: task.type,
 
-    guildId:
-      interaction.guildId,
+    guildId: interaction.guildId,
+    channelId: interaction.channelId,
 
-    channelId:
-      interaction.channelId,
-
-    userId:
-      interaction.user.id,
-
-    username:
-      interaction.user.username,
+    userId: interaction.user.id,
+    username: interaction.user.username,
 
     task: clone(task),
 
@@ -2101,14 +2055,14 @@ function createSession(
 
     repairsCompleted: 0,
 
-    requirements:
-      clone(
-        exclusive?.requirements || {}
-      ),
+    requirements: clone(
+      exclusive?.requirements || {}
+    ),
 
     toolUsage: {},
 
     revision: 0,
+
     message: null,
     messageId: null,
 
@@ -2124,7 +2078,9 @@ function createSession(
   };
 }
 
-function getRemainingRequirements(session) {
+function getRemainingRequirements(
+  session
+) {
   return Object.entries(
     session.requirements
   )
@@ -2141,10 +2097,13 @@ function getRemainingRequirements(session) {
     );
 }
 
-function requirementsCompleted(session) {
-  return getRemainingRequirements(
-    session
-  ).length === 0;
+function requirementsCompleted(
+  session
+) {
+  return (
+    getRemainingRequirements(session)
+      .length === 0
+  );
 }
 
 function getToolName(tool) {
@@ -2181,9 +2140,7 @@ function escapeXML(value) {
 function formatRemaining(milliseconds) {
   const seconds = Math.max(
     0,
-    Math.floor(
-      milliseconds / 1000
-    )
+    Math.floor(milliseconds / 1000)
   );
 
   const hours = Math.floor(
@@ -2271,8 +2228,8 @@ function createCanvas() {
     color = COLORS.white,
     size = 28
   ) {
-    const words =
-      String(value).split(/\s+/);
+    const words = String(value)
+      .split(/\s+/);
 
     let current = "";
 
@@ -2511,12 +2468,11 @@ function createButton(
   disabled = false,
   emoji = null
 ) {
-  const button =
-    new ButtonBuilder()
-      .setCustomId(id)
-      .setLabel(label)
-      .setStyle(style)
-      .setDisabled(disabled);
+  const button = new ButtonBuilder()
+    .setCustomId(id)
+    .setLabel(label)
+    .setStyle(style)
+    .setDisabled(disabled);
 
   if (emoji) {
     button.setEmoji(emoji);
@@ -2549,6 +2505,33 @@ function imagePayload(
   };
 }
 
+function createTaskEmbed(
+  title,
+  description,
+  withImage = false
+) {
+  const embed = new EmbedBuilder()
+    .setColor(0x57F287)
+    .setTitle(title)
+    .setDescription(description);
+
+  if (clientInstance?.user) {
+    embed.setThumbnail(
+      clientInstance.user.displayAvatarURL({
+        size: 256
+      })
+    );
+  }
+
+  if (withImage) {
+    embed.setImage(
+      "attachment://surgtask.png"
+    );
+  }
+
+  return embed;
+}
+
 function getTaskButtons(
   cycle,
   disabled = false
@@ -2557,28 +2540,104 @@ function getTaskButtons(
     new ActionRowBuilder()
       .addComponents(
         createButton(
-          `task:daily:${cycle.id}:1`,
-          "Task 1",
+          `task:daily:${cycle.id}:personal`,
+          "My Daily Tasks",
           ButtonStyle.Success,
           disabled
-        ),
+        )
+      )
+  ];
+}
+
+function getSelectedTask(
+  progress,
+  requestedTaskId = null
+) {
+  if (!progress?.tasks.length) {
+    return null;
+  }
+
+  const requested =
+    progress.tasks.find(
+      task =>
+        task.id === Number(requestedTaskId) &&
+        task.unlocked
+    );
+
+  if (requested) {
+    return requested;
+  }
+
+  return (
+    progress.tasks.find(
+      task =>
+        task.unlocked &&
+        !task.completed
+    ) ||
+    progress.tasks[
+      progress.tasks.length - 1
+    ]
+  );
+}
+
+function getPersonalTaskButtons(
+  progress,
+  selectedTask,
+  userId
+) {
+  if (!progress || !selectedTask) {
+    return [];
+  }
+
+  const index =
+    progress.tasks.findIndex(
+      task => task.id === selectedTask.id
+    );
+
+  const previous =
+    progress.tasks[index - 1];
+
+  const next =
+    progress.tasks[index + 1];
+
+  const prefix =
+    `task:personal:${progress.cycleId}:${userId}`;
+
+  return [
+    new ActionRowBuilder()
+      .addComponents(
         createButton(
-          `task:daily:${cycle.id}:2`,
-          "Task 2",
+          `${prefix}:view:${previous?.id || selectedTask.id}`,
+          "Previous",
           ButtonStyle.Secondary,
-          disabled
+          !previous
         ),
+
         createButton(
-          `task:daily:${cycle.id}:3`,
-          "Task 3",
-          ButtonStyle.Danger,
-          disabled
+          `${prefix}:start:${selectedTask.id}`,
+          selectedTask.completed
+            ? "Completed"
+            : selectedTask.type === "examination"
+              ? "Examination"
+              : "Start Task",
+          ButtonStyle.Success,
+          selectedTask.completed ||
+            !selectedTask.unlocked
         ),
+
         createButton(
-          `task:daily:${cycle.id}:progress`,
-          "My Progress",
+          `${prefix}:view:${next?.id || selectedTask.id}`,
+          "Next Task",
           ButtonStyle.Primary,
-          disabled
+          !next ||
+            !selectedTask.completed ||
+            !next.unlocked
+        ),
+
+        createButton(
+          `${prefix}:refresh:${selectedTask.id}`,
+          "Refresh",
+          ButtonStyle.Secondary
         )
       )
   ];
@@ -2594,84 +2653,52 @@ async function renderDailyTasks(cycle) {
     ).padStart(3, "0")}`
   );
 
-  for (const task of cycle.tasks) {
-const color =
-  task.type === "normal"
-    ? COLORS.green
-    : task.type === "hard"
-      ? COLORS.yellow
-      : task.type === "examination"
-        ? COLORS.blue
-        : COLORS.red;
-
-const title =
-  task.type === "normal"
-    ? "NORMAL"
-    : task.type === "hard"
-      ? "HARD"
-      : task.type === "examination"
-        ? "EXAMINATION"
-        : "TASK EXCLUSIVE";
-
-    canvas.paragraph(
-      `TASK 0${task.id} - ${title}`,
-      color,
-      34
-    );
-
-    canvas.paragraph(
-      task.description,
-      COLORS.white,
-      29
-    );
-
-    if (
-      task.type === "exclusive"
-    ) {
-      canvas.status(
-        "Difficulty",
-        task.difficulty,
-        getDifficultyColor(
-          task.difficulty
-        )
-      );
-
-      canvas.paragraph(
-        "Available exclusively through daily tasks.",
-        COLORS.purple,
-        23
-      );
-    }
-
-    canvas.status(
-      "Required Completions",
-      String(task.required),
-      color
-    );
-
-    canvas.space(8);
-    canvas.line();
-  }
-
   canvas.centered(
-    "New Tasks In",
+    "YOUR DAILY CHALLENGE",
+    COLORS.green,
+    38
+  );
+
+  canvas.space(8);
+
+  canvas.paragraph(
+    "Every surgeon receives their own randomized daily objectives.",
+    COLORS.white,
+    29
+  );
+
+  canvas.paragraph(
+    "Complete your current task to unlock the next one.",
+    COLORS.white,
+    29
+  );
+
+  canvas.line();
+
+  canvas.paragraph(
+    "Your challenge may contain surgery objectives, exclusive diagnoses or a medical examination.",
     COLORS.blue,
     27
   );
 
-  canvas.centered(
-    formatRemaining(
-      cycle.expiresAt -
-      Date.now()
-    ),
+  canvas.paragraph(
+    "Advanced challenges may be assigned as a single daily objective.",
     COLORS.yellow,
-    35
+    27
+  );
+
+  canvas.line();
+
+  canvas.centered(
+    "No penalties for unfinished tasks.",
+    COLORS.green,
+    29
   );
 
   canvas.centered(
-    "Tasks refresh every 24 hours.",
+    "Select My Daily Tasks to begin.",
     COLORS.white,
-    23
+    27
   );
 
   return canvas.render();
@@ -2680,7 +2707,8 @@ const title =
 async function renderProgress(
   guildId,
   userId,
-  username
+  username,
+  selectedTaskId = null
 ) {
   const progress = getProgress(
     guildId,
@@ -2690,7 +2718,7 @@ async function renderProgress(
   const canvas = createCanvas();
 
   canvas.heading(
-    "Daily Task Progress",
+    "My Daily Tasks",
     username.slice(0, 30)
   );
 
@@ -2704,97 +2732,166 @@ async function renderProgress(
     return canvas.render();
   }
 
-  for (const task of progress.tasks) {
-    const color =
-      task.completed
-        ? COLORS.green
-        : task.type === "exclusive"
-          ? COLORS.purple
-          : COLORS.yellow;
+  const task = getSelectedTask(
+    progress,
+    selectedTaskId
+  );
 
-    canvas.paragraph(
-      `TASK 0${task.id} - ${task.title.toUpperCase()}`,
-      color,
+  if (!task) {
+    canvas.centered(
+      "No tasks are currently available.",
+      COLORS.yellow,
       30
     );
 
-    canvas.paragraph(
-      task.description,
-      COLORS.white,
-      26
-    );
-
-    canvas.status(
-      "Progress",
-      `${task.current}/${task.required}`,
-      color
-    );
-
-    canvas.progressBar(
-      task.current,
-      task.required,
-      color
-    );
-
-    canvas.status(
-      "Status",
-      task.completed
-        ? "COMPLETED"
-        : "INCOMPLETE",
-      task.completed
-        ? COLORS.green
-        : COLORS.yellow
-    );
-
-    canvas.line();
+    return canvas.render();
   }
 
   canvas.centered(
-    `Daily Tasks Completed: ${progress.completed}/3`,
-    progress.completed === 3
+    `TASK ${String(task.id).padStart(2, "0")} OF ${String(progress.total).padStart(2, "0")}`,
+    COLORS.blue,
+    34
+  );
+
+  canvas.space(5);
+
+  canvas.centered(
+    task.title.toUpperCase(),
+    task.completed
       ? COLORS.green
       : COLORS.yellow,
-    32
+    36
+  );
+
+  canvas.line();
+
+  canvas.paragraph(
+    task.description,
+    COLORS.white,
+    30
+  );
+
+  canvas.space(15);
+
+  if (task.type === "exclusive") {
+    canvas.paragraph(
+      "This diagnosis is available exclusively through daily tasks.",
+      COLORS.purple,
+      25
+    );
+  }
+
+  if (task.type === "examination") {
+    canvas.paragraph(
+      "Use /examination to complete this objective. Practice examinations are accepted.",
+      COLORS.blue,
+      25
+    );
+
+    canvas.status(
+      "Required Score",
+      `${task.minimumScore}%`,
+      COLORS.yellow
+    );
+  }
+
+  canvas.status(
+    "Progress",
+    `${task.current}/${task.required}`,
+    task.completed
+      ? COLORS.green
+      : COLORS.yellow
+  );
+
+  canvas.progressBar(
+    task.current,
+    task.required,
+    task.completed
+      ? COLORS.green
+      : COLORS.yellow
+  );
+
+  canvas.status(
+    "Status",
+    task.completed
+      ? "COMPLETED"
+      : "IN PROGRESS",
+    task.completed
+      ? COLORS.green
+      : COLORS.yellow
+  );
+
+  canvas.line();
+
+  canvas.status(
+    "Daily Tasks Completed",
+    `${progress.completed}/${progress.total}`,
+    progress.allCompleted
+      ? COLORS.green
+      : COLORS.blue
   );
 
   canvas.progressBar(
     progress.completed,
-    3
+    progress.total
   );
 
-  if (
-    progress.completed === 3
-  ) {
+  if (progress.allCompleted) {
     canvas.centered(
       "ALL DAILY TASKS COMPLETED",
       COLORS.green,
-      32
+      34
+    );
+
+    canvas.paragraph(
+      "Your daily challenge is complete. New tasks will be available after the next reset.",
+      COLORS.white,
+      25
+    );
+  } else if (task.completed) {
+    const next =
+      progress.tasks.find(
+        item =>
+          item.id > task.id &&
+          item.unlocked
+      );
+
+    if (next) {
+      canvas.centered(
+        "NEXT TASK UNLOCKED",
+        COLORS.green,
+        31
+      );
+
+      canvas.paragraph(
+        "Select Next Task to continue your daily challenge.",
+        COLORS.blue,
+        25
+      );
+    }
+  } else {
+    canvas.paragraph(
+      "Complete this objective to continue.",
+      COLORS.blue,
+      25
     );
   }
-
-  canvas.centered(
-    "New Tasks In",
-    COLORS.blue,
-    25
-  );
-
-  canvas.centered(
-    formatRemaining(
-      progress.expiresAt -
-      Date.now()
-    ),
-    COLORS.white,
-    29
-  );
 
   return canvas.render();
 }
 
-async function addEntertainmentFooter(buffer) {
-  const metadata = await sharp(buffer).metadata();
+async function addEntertainmentFooter(
+  buffer
+) {
+  const metadata =
+    await sharp(buffer).metadata();
 
-  const width = metadata.width || 960;
-  const height = metadata.height || 500;
+  const width =
+    metadata.width || 960;
+
+  const height =
+    metadata.height || 500;
+
   const footerHeight = 48;
 
   const footer = Buffer.from(`
@@ -2851,6 +2948,75 @@ async function addEntertainmentFooter(buffer) {
     ])
     .png()
     .toBuffer();
+}
+
+async function buildPersonalTaskPayload(
+  interaction,
+  selectedTaskId = null
+) {
+  const progress = getProgress(
+    interaction.guildId,
+    interaction.user.id
+  );
+
+  if (!progress) {
+    return {
+      content:
+        "New daily tasks are being prepared.",
+      embeds: [],
+      components: [],
+      attachments: []
+    };
+  }
+
+  const task = getSelectedTask(
+    progress,
+    selectedTaskId
+  );
+
+  if (!task) {
+    return {
+      content:
+        "No personal tasks are currently available.",
+      embeds: [],
+      components: [],
+      attachments: []
+    };
+  }
+
+  const buffer = await renderProgress(
+    interaction.guildId,
+    interaction.user.id,
+    interaction.user.username,
+    task.id
+  );
+
+  const image =
+    await addEntertainmentFooter(buffer);
+
+  const description =
+    `Your personal daily surgery challenge.\n\n` +
+    `**Completed:** ${progress.completed}/${progress.total}\n` +
+    `**Next Reset:** ${discordTimestamp(progress.expiresAt)}\n\n` +
+    `Unfinished tasks expire without a penalty.`;
+
+  const embed = createTaskEmbed(
+    "My Daily Tasks",
+    description,
+    true
+  );
+
+  return {
+    ...imagePayload(
+      image,
+      getPersonalTaskButtons(
+        progress,
+        task,
+        interaction.user.id
+      )
+    ),
+    embeds: [embed]
+  };
 }
 
 async function getTaskChannel() {
@@ -2921,13 +3087,30 @@ async function postTaskPanel(cycle) {
   const buffer =
     await renderPublicPanel(cycle);
 
-  const payload = imagePayload(
-    buffer,
-    getTaskButtons(cycle),
-    `Daily surgery tasks reset ${discordTimestamp(
-      cycle.expiresAt
-    )}.`
+  const embed = createTaskEmbed(
+    "Surg-E Daily Tasks",
+
+    `Every surgeon receives a personalized daily challenge.\n\n` +
+
+    `Complete your tasks in order to unlock the next objective. Advanced challenges may contain only one task.\n\n` +
+
+    `**Next Reset:** ${discordTimestamp(cycle.expiresAt)}\n\n` +
+
+    `Select **My Daily Tasks** below to view your objectives and progress.`,
+
+    true
   );
+
+  const payload = {
+    ...imagePayload(
+      buffer,
+      getTaskButtons(cycle)
+    ),
+
+    content: null,
+
+    embeds: [embed]
+  };
 
   const existing =
     await fetchTaskPanel(channel);
@@ -2944,7 +3127,8 @@ async function postTaskPanel(cycle) {
 
   database.panel = {
     channelId: channel.id,
-    messageId: message.id
+    messageId: message.id,
+    designVersion: 2
   };
 
   saveDatabase();
@@ -2968,9 +3152,25 @@ async function disablePreviousPanel() {
   }
 
   try {
+    const embed = new EmbedBuilder()
+      .setColor(0x747F8D)
+      .setTitle("Daily Tasks Expired")
+      .setDescription(
+        "This daily challenge has ended. Use the latest daily task panel to receive your new objectives."
+      );
+
+    if (clientInstance?.user) {
+      embed.setThumbnail(
+        clientInstance.user.displayAvatarURL({
+          size: 256
+        })
+      );
+    }
+
     await message.edit({
-      content:
-        "These daily tasks have expired.",
+      content: null,
+      embeds: [embed],
+      attachments: [],
       components: []
     });
   } catch (error) {
@@ -3001,7 +3201,8 @@ function releaseSession(session) {
 
 async function expireSession(
   session,
-  reason = "Your daily task surgery has expired."
+  reason =
+    "Your daily task surgery has expired."
 ) {
   if (session.finished) {
     return;
@@ -3063,6 +3264,28 @@ async function expireOldSessions() {
         session,
         "Your task surgery expired due to inactivity."
       );
+
+      continue;
+    }
+
+    if (
+      !session.busy &&
+      session.messageId &&
+      session.message?.channel
+    ) {
+      try {
+        await session.message.channel.messages.fetch({
+          message: session.messageId,
+          force: true
+        });
+      } catch (error) {
+        if (
+          Number(error.code) === 10008 ||
+          Number(error.code) === 10003
+        ) {
+          releaseSession(session);
+        }
+      }
     }
   }
 }
@@ -3087,25 +3310,33 @@ async function rotateDailyTasks() {
       await disablePreviousPanel();
     }
 
-    database.cycle = next;
+    const backup = clone(database);
 
-    database.progress = {};
+    try {
+      database.cycle = next;
 
-    database.processedSurgeries = {};
+      database.progress = {};
 
-    database.panel = {
-      channelId: TASK_CHANNEL_ID,
-      messageId: null
-    };
+      database.processedSurgeries = {};
 
-    saveDatabase();
+      database.panel = {
+        channelId: TASK_CHANNEL_ID,
+        messageId: null,
+        designVersion: 2
+      };
+
+      saveDatabase();
+    } catch (error) {
+      database = backup;
+      throw error;
+    }
 
     await expireOldSessions();
 
     await postTaskPanel(next);
 
     console.log(
-      `[TASK] Daily Challenge #${next.number} generated.`
+      `[TASK] Personal Daily Challenge #${next.number} generated.`
     );
   } catch (error) {
     console.error(
@@ -3142,12 +3373,32 @@ async function ensureDailyTasks() {
   const message =
     await fetchTaskPanel(channel);
 
-  if (!message) {
+  const correctButton =
+    message?.components?.some(
+      row =>
+        row.components?.some(
+          component =>
+            component.customId ===
+            `task:daily:${cycle.id}:personal`
+        )
+    );
+
+  const correctEmbed =
+    message?.embeds?.some(
+      embed =>
+        embed.title === "Surg-E Daily Tasks" &&
+        embed.color === 0x57F287
+    );
+
+  if (
+    !message ||
+    !correctButton ||
+    !correctEmbed ||
+    database.panel.designVersion !== 2
+  ) {
     await postTaskPanel(cycle);
   }
 }
-
-let schedulerBusy = false;
 
 async function runScheduler() {
   if (
@@ -3161,6 +3412,7 @@ async function runScheduler() {
 
   try {
     await ensureDailyTasks();
+
     await expireOldSessions();
   } catch (error) {
     console.error(
@@ -3210,7 +3462,7 @@ function start(client) {
   );
 
   console.log(
-    "[TASK] Daily surgery task system started."
+    "[TASK] Personal daily task system started."
   );
 }
 
@@ -3241,7 +3493,10 @@ function getTaskToolButtons(session) {
     const row =
       new ActionRowBuilder();
 
-    for (const component of rowData.components || []) {
+    for (
+      const component of
+      rowData.components || []
+    ) {
       const data =
         typeof component.toJSON ===
         "function"
@@ -3263,12 +3518,7 @@ function getTaskToolButtons(session) {
 
       if (
         tool === "restart" ||
-        tool === "again"
-      ) {
-        continue;
-      }
-
-      if (
+        tool === "again" ||
         tool === "mandarin"
       ) {
         continue;
@@ -3338,9 +3588,7 @@ function canUseTaskTool(
     session.taskType === "exclusive"
   ) {
     if (
-      !requirementsCompleted(
-        session
-      )
+      !requirementsCompleted(session)
     ) {
       return false;
     }
@@ -3372,9 +3620,7 @@ function normalizeExclusiveRequirements(
   const patient =
     session.patient;
 
-  if (
-    session.requirements.pins
-  ) {
+  if (session.requirements.pins) {
     session.requirements.pins =
       Math.min(
         session.requirements.pins,
@@ -3382,25 +3628,21 @@ function normalizeExclusiveRequirements(
       );
   }
 
-  if (
-    session.requirements.splint
-  ) {
+  if (session.requirements.splint) {
     session.requirements.splint =
       Math.min(
         session.requirements.splint,
         patient.broken +
-        patient.shattered
+          patient.shattered
       );
   }
 
-  if (
-    session.requirements.clamp
-  ) {
+  if (session.requirements.clamp) {
     session.requirements.clamp =
       Math.min(
         session.requirements.clamp,
         patient.bleeding +
-        patient.requiredCuts
+          patient.requiredCuts
       );
   }
 
@@ -3410,6 +3652,15 @@ function normalizeExclusiveRequirements(
   ) {
     delete session.requirements.defibrillator;
   }
+
+  for (
+    const [tool, required] of
+    Object.entries(session.requirements)
+  ) {
+    if (required <= 0) {
+      delete session.requirements[tool];
+    }
+  }
 }
 
 async function renderSurgeryHeader(
@@ -3418,8 +3669,13 @@ async function renderSurgeryHeader(
 ) {
   const canvas = createCanvas();
 
+  const progress = getProgress(
+    session.guildId,
+    session.userId
+  );
+
   canvas.heading(
-    `Daily Task ${session.taskId}`,
+    `Daily Task ${session.taskId}/${progress?.total || 1}`,
     session.username.slice(0, 30)
   );
 
@@ -3439,17 +3695,10 @@ async function renderSurgeryHeader(
     );
 
     canvas.paragraph(
-      exclusive.name,
+      exclusive?.name ||
+        session.task.diagnosis,
       COLORS.white,
       35
-    );
-
-    canvas.status(
-      "Difficulty",
-      exclusive.difficulty,
-      getDifficultyColor(
-        exclusive.difficulty
-      )
     );
 
     canvas.status(
@@ -3476,12 +3725,17 @@ async function renderSurgeryHeader(
         27
       );
 
-      for (const requirement of requirements) {
+      for (
+        const requirement of
+        requirements
+      ) {
         canvas.status(
           getToolName(
             requirement.tool
           ),
+
           `${requirement.current}/${requirement.required}`,
+
           COLORS.blue
         );
       }
@@ -3499,11 +3753,6 @@ async function renderSurgeryHeader(
       27
     );
   }
-
-  const progress = getProgress(
-    session.guildId,
-    session.userId
-  );
 
   const current =
     progress?.tasks.find(
@@ -3576,11 +3825,15 @@ async function renderTaskSurgery(
     await sharp({
       create: {
         width,
+
         height:
           headerHeight +
           patientHeight,
+
         channels: 4,
-        background: COLORS.background
+
+        background:
+          COLORS.background
       }
     })
       .composite([
@@ -3617,6 +3870,7 @@ async function renderTaskResult(
     success
       ? "Surgery Successful"
       : "Surgery Failed",
+
     `Daily Task ${session.taskId}`
   );
 
@@ -3624,9 +3878,11 @@ async function renderTaskResult(
     success
       ? "PATIENT CURED"
       : "TREATMENT UNSUCCESSFUL",
+
     success
       ? COLORS.green
       : COLORS.red,
+
     37
   );
 
@@ -3634,6 +3890,7 @@ async function renderTaskResult(
     session.taskType === "exclusive"
       ? session.task.diagnosis
       : session.patient.diagnosis,
+
     COLORS.white,
     30
   );
@@ -3652,12 +3909,14 @@ async function renderTaskResult(
 
   canvas.status(
     "Blood Remaining",
+
     `${Math.max(
       0,
       Math.round(
         session.patient.blood
       )
     )}%`,
+
     session.patient.blood > 30
       ? COLORS.green
       : COLORS.red
@@ -3669,7 +3928,9 @@ async function renderTaskResult(
   ) {
     canvas.status(
       "Repairs Completed",
+
       `${session.repairsCompleted}/${session.repairsRequired}`,
+
       COLORS.purple
     );
   }
@@ -3679,9 +3940,11 @@ async function renderTaskResult(
   if (reason) {
     canvas.paragraph(
       reason,
+
       success
         ? COLORS.green
         : COLORS.red,
+
       27
     );
   }
@@ -3692,7 +3955,9 @@ async function renderTaskResult(
   ) {
     canvas.status(
       "Task Progress",
+
       `${result.current}/${result.required}`,
+
       COLORS.green
     );
 
@@ -3707,12 +3972,20 @@ async function renderTaskResult(
         COLORS.green,
         35
       );
+
+      if (!result.allCompleted) {
+        canvas.centered(
+          "NEXT TASK UNLOCKED",
+          COLORS.yellow,
+          30
+        );
+      }
     }
 
     if (result.allCompleted) {
       canvas.centered(
-        "ALL THREE TASKS COMPLETED",
-        COLORS.yellow,
+        "ALL DAILY TASKS COMPLETED",
+        COLORS.green,
         31
       );
     }
@@ -3739,7 +4012,7 @@ async function renderTaskResult(
   canvas.line();
 
   canvas.centered(
-    "Return to the daily task panel.",
+    "Select My Daily Tasks to continue.",
     COLORS.blue,
     26
   );
@@ -3763,28 +4036,66 @@ function getResultButtons(session) {
     return [];
   }
 
-  const completed =
-    isTaskCompleted(
-      session.guildId,
-      session.userId,
-      session.taskId
+  const progress = getProgress(
+    session.guildId,
+    session.userId
+  );
+
+  if (!progress) {
+    return [];
+  }
+
+  const task =
+    progress.tasks.find(
+      item =>
+        item.id === session.taskId
     );
 
-  return [
-    new ActionRowBuilder()
-      .addComponents(
-        createButton(
-          `task:retry:${session.cycleId}:${session.taskId}:${session.userId}`,
-          completed
-            ? "Task Completed"
-            : "Try Again",
-          completed
-            ? ButtonStyle.Success
-            : ButtonStyle.Primary,
-          completed
-        )
+  const completed =
+    Boolean(task?.completed);
+
+  const nextTask =
+    progress.tasks.find(
+      item =>
+        item.id > session.taskId &&
+        item.unlocked &&
+        !item.completed
+    );
+
+  const row =
+    new ActionRowBuilder();
+
+  if (!completed) {
+    row.addComponents(
+      createButton(
+        `task:retry:${session.cycleId}:${session.taskId}:${session.userId}`,
+        session.success
+          ? "Continue Task"
+          : "Try Again",
+        ButtonStyle.Success
       )
-  ];
+    );
+  }
+
+  if (completed && nextTask) {
+    row.addComponents(
+      createButton(
+        `task:personal:${cycle.id}:${session.userId}:open:${nextTask.id}`,
+        "Next Task",
+        ButtonStyle.Success
+      )
+    );
+  }
+
+  row.addComponents(
+    createButton(
+      `task:personal:${cycle.id}:${session.userId}:open:${session.taskId}`,
+      "My Daily Tasks",
+      ButtonStyle.Primary
+    )
+  );
+
+  return [row];
 }
 
 async function updateSessionMessage(
@@ -3809,6 +4120,7 @@ async function updateSessionMessage(
   await session.message.edit(
     imagePayload(
       buffer,
+
       getTaskToolButtons(
         session
       )
@@ -3816,19 +4128,12 @@ async function updateSessionMessage(
   );
 }
 
-function getFailureReason(session) {
-  const patient =
-    session.patient;
-
-  if (
-    patient.blood <= 0
-  ) {
+function getFailureReason(patient) {
+  if (patient.blood <= 0) {
     return "The patient lost too much blood.";
   }
 
-  if (
-    patient.temp > 110
-  ) {
+  if (patient.temp > 110) {
     return "The patient's temperature became critical.";
   }
 
@@ -3836,14 +4141,17 @@ function getFailureReason(session) {
     patient.heartStopped &&
     patient.heartTurns >= 2
   ) {
-    return "The patient's heart could not be stabilized.";
+    return "The patient's heart could not be restarted.";
   }
 
   if (
     patient.finished &&
     !patient.success
   ) {
-    return "The patient did not survive the surgery.";
+    return (
+      patient.feedback ||
+      "The surgery was unsuccessful."
+    );
   }
 
   return null;
@@ -3852,28 +4160,25 @@ function getFailureReason(session) {
 function isExclusiveTreatmentComplete(
   session
 ) {
-  const patient =
-    session.patient;
+  const patient = session.patient;
 
   return (
     session.repairsCompleted >=
       session.repairsRequired &&
 
-    requirementsCompleted(
-      session
-    ) &&
+    requirementsCompleted(session) &&
 
     patient.fixed &&
 
-    patient.incisions === 0 &&
+    patient.incisions <= 0 &&
 
-    patient.broken === 0 &&
+    patient.broken <= 0 &&
 
-    patient.shattered === 0 &&
+    patient.shattered <= 0 &&
 
     patient.bleeding <= 0 &&
 
-    patient.incisionBleeding <= 0 &&
+    (patient.incisionBleeding || 0) <= 0 &&
 
     patient.temp <= 100.4 &&
 
@@ -3887,20 +4192,19 @@ function applyExclusiveTool(
   session,
   tool
 ) {
-  const engine =
-    getEngine();
+  const engine = getEngine();
 
   const patient =
     session.patient;
 
-  const previousFixed =
-    patient.fixed;
-
-  const previousFails =
-    patient.skillFails || 0;
-
   const previousTurns =
     patient.turns || 0;
+
+  const previousSkillFails =
+    patient.skillFails || 0;
+
+  const previouslyFixed =
+    Boolean(patient.fixed);
 
   engine.applyTool(
     patient,
@@ -3908,11 +4212,9 @@ function applyExclusiveTool(
   );
 
   const successfulAction =
-    (patient.turns || 0) >
-      previousTurns &&
-
-    (patient.skillFails || 0) ===
-      previousFails;
+    patient.turns > previousTurns &&
+    patient.skillFails ===
+      previousSkillFails;
 
   if (successfulAction) {
     session.toolUsage[tool] =
@@ -3921,50 +4223,44 @@ function applyExclusiveTool(
 
   if (
     tool === "fix" &&
-    !previousFixed &&
-    patient.fixed &&
-    successfulAction
+    successfulAction &&
+    !previouslyFixed &&
+    patient.fixed
   ) {
-    session.repairsCompleted++;
+    session.repairsCompleted =
+      Math.min(
+        session.repairsRequired,
+        session.repairsCompleted + 1
+      );
 
     if (
       session.repairsCompleted <
       session.repairsRequired
     ) {
       patient.fixed = false;
-
       patient.fixUnlocked = true;
 
-      if (
-        patient.finished &&
-        patient.success
-      ) {
+      if (patient.success) {
         patient.finished = false;
         patient.success = false;
       }
 
       session.feedback =
-        `Repair ${session.repairsCompleted}/${session.repairsRequired} completed. Continue repairing the patient.`;
+        `Repair completed. ${session.repairsRequired - session.repairsCompleted} additional repair(s) required.`;
     } else {
       session.feedback =
-        "All required surgical repairs have been completed.";
+        "All surgical repairs have been completed.";
     }
   } else {
     session.feedback =
-      successfulAction
-        ? `${getToolName(tool)} used successfully.`
-        : `${getToolName(tool)} was unsuccessful.`;
+      patient.feedback ||
+      `${getToolName(tool)} used.`;
   }
 
   const failure =
-    getFailureReason(
-      session
-    );
+    getFailureReason(patient);
 
   if (failure) {
-    patient.finished = true;
-    patient.success = false;
-
     return {
       finished: true,
       success: false,
@@ -3984,7 +4280,7 @@ function applyExclusiveTool(
       finished: true,
       success: true,
       reason:
-        "The exclusive diagnosis has been successfully treated."
+        "The exclusive diagnosis was successfully treated."
     };
   }
 
@@ -4007,57 +4303,48 @@ function applyNormalTaskTool(
   session,
   tool
 ) {
-  const engine =
-    getEngine();
-
-  const patient =
-    session.patient;
-
-  const previousFails =
-    patient.skillFails || 0;
+  const engine = getEngine();
 
   engine.applyTool(
-    patient,
+    session.patient,
     tool
   );
 
-  const successfulAction =
-    (patient.skillFails || 0) ===
-    previousFails;
-
-  if (successfulAction) {
-    session.toolUsage[tool] =
-      (session.toolUsage[tool] || 0) + 1;
-  }
-
   session.feedback =
-    successfulAction
-      ? `${getToolName(tool)} used.`
-      : `${getToolName(tool)} was unsuccessful.`;
+    session.patient.feedback ||
+    `${getToolName(tool)} used.`;
 
   if (
-    patient.finished &&
-    patient.success
+    session.patient.finished
   ) {
-    session.repairsCompleted = 1;
-
     return {
       finished: true,
-      success: true,
+
+      success:
+        Boolean(
+          session.patient.success
+        ),
+
       reason:
-        "The patient has been successfully treated."
+        session.patient.success
+          ? "The patient was successfully treated."
+          : getFailureReason(
+              session.patient
+            ) ||
+            "The surgery was unsuccessful."
     };
   }
 
-  if (patient.finished) {
+  const failure =
+    getFailureReason(
+      session.patient
+    );
+
+  if (failure) {
     return {
       finished: true,
       success: false,
-      reason:
-        getFailureReason(
-          session
-        ) ||
-        "The surgery was unsuccessful."
+      reason: failure
     };
   }
 
@@ -4081,20 +4368,34 @@ async function finishTaskSession(
     Boolean(success);
 
   session.patient.finished = true;
+
   session.patient.success =
-    session.success;
+    Boolean(success);
+
+  session.updatedAt =
+    Date.now();
 
   let result = null;
 
-  if (session.success) {
-    result =
-      recordTaskCompletion(
-        session.guildId,
-        session.userId,
-        session.taskId,
-        session.patient.id,
-        session.cycleId
+  if (success) {
+    try {
+      result =
+        recordTaskCompletion(
+          session.guildId,
+          session.userId,
+          session.taskId,
+          session.patient.id,
+          session.cycleId
+        );
+    } catch (error) {
+      console.error(
+        "[TASK] Save completion:",
+        error
       );
+
+      reason =
+        "The surgery was successful, but task progress could not be saved.";
+    }
   }
 
   releaseSession(session);
@@ -4111,30 +4412,78 @@ async function finishTaskSession(
         reason
       );
 
-    await session.message.edit(
-      imagePayload(
-        buffer,
-        getResultButtons(
-          session
-        )
-      )
-    );
-  } catch (error) {
-    if (
-      Number(error.code) !== 10008
-    ) {
-      console.error(
-        "[TASK] Result rendering:",
-        error
+    const buttons =
+      getResultButtons(session);
+
+    const embed =
+      createTaskEmbed(
+        success
+          ? "Task Surgery Successful"
+          : "Task Surgery Failed",
+
+        success
+          ? result?.counted
+            ? `**Progress:** ${result.current}/${result.required}\n\n${
+                result.allCompleted
+                  ? "All your daily tasks have been completed."
+                  : result.completed
+                    ? "Your next task has been unlocked."
+                    : "Continue your current task to complete the objective."
+              }`
+            : "The surgery was successful, but no additional task progress was recorded."
+          : "You may retry this task without a penalty.",
+
+        true
       );
 
+    await session.message.edit({
+      ...imagePayload(
+        buffer,
+        buttons
+      ),
+
+      embeds: [embed]
+    });
+  } catch (error) {
+    if (
+      Number(error.code) === 10008 ||
+      Number(error.code) === 10003
+    ) {
+      return;
+    }
+
+    console.error(
+      "[TASK] Render result:",
+      error
+    );
+
+    try {
+      const description =
+        success
+          ? result?.counted
+            ? `Task progress: ${result.current}/${result.required}`
+            : reason
+          : reason;
+
       await session.message.edit({
-        content: session.success
-          ? "Surgery successful. Check My Progress on the daily task panel."
-          : "Surgery failed. You may attempt the task again.",
+        content:
+          `${success ? "Surgery successful." : "Surgery failed."}\n${description || ""}`,
+
+        embeds: [],
+        attachments: [],
+
         components:
-          getResultButtons(session)
-      }).catch(() => {});
+          getResultButtons(session),
+
+        allowedMentions: {
+          parse: []
+        }
+      });
+    } catch (fallbackError) {
+      console.error(
+        "[TASK] Result fallback:",
+        fallbackError
+      );
     }
   }
 }
@@ -4145,35 +4494,140 @@ async function replyPrivate(
 ) {
   const payload = {
     content,
+
     ephemeral: true,
+
     allowedMentions: {
       parse: []
     }
   };
 
-  if (
-    interaction.deferred ||
-    interaction.replied
-  ) {
-    return interaction.followUp(
+  try {
+    if (
+      interaction.deferred ||
+      interaction.replied
+    ) {
+      return await interaction.followUp(
+        payload
+      );
+    }
+
+    return await interaction.reply(
       payload
     );
+  } catch (error) {
+    if (
+      Number(error.code) !== 10062 &&
+      Number(error.code) !== 40060
+    ) {
+      console.error(
+        "[TASK] Private reply:",
+        error
+      );
+    }
+
+    return null;
+  }
+}
+
+async function recoverActiveSession(
+  guildId,
+  userId
+) {
+  const session =
+    getSession(
+      guildId,
+      userId
+    );
+
+  if (!session) {
+    return;
   }
 
-  return interaction.reply(
-    payload
-  );
+  if (session.finished) {
+    releaseSession(session);
+    return;
+  }
+
+  const cycle =
+    getCurrentCycle();
+
+  if (
+    !cycle ||
+    session.cycleId !== cycle.id
+  ) {
+    await expireSession(
+      session,
+      "This daily task has expired."
+    );
+
+    return;
+  }
+
+  if (session.busy) {
+    return;
+  }
+
+  if (
+    Date.now() -
+      session.updatedAt >=
+      CONFIG.sessionTimeout
+  ) {
+    await expireSession(
+      session,
+      "Your previous task surgery expired due to inactivity."
+    );
+
+    return;
+  }
+
+  if (
+    !session.messageId ||
+    !session.message
+  ) {
+    if (
+      Date.now() -
+        session.createdAt >
+      30000
+    ) {
+      releaseSession(session);
+    }
+
+    return;
+  }
+
+  try {
+    await session.message.channel.messages.fetch({
+      message:
+        session.messageId,
+
+      force: true
+    });
+  } catch (error) {
+    if (
+      Number(error.code) === 10008 ||
+      Number(error.code) === 10003
+    ) {
+      releaseSession(session);
+      return;
+    }
+
+    console.error(
+      "[TASK] Recover session:",
+      error
+    );
+  }
 }
 
 async function beginTask(
   interaction,
-  taskId,
-  expectedCycleId
+  cycleId,
+  taskId
 ) {
   if (!interaction.guildId) {
     return replyPrivate(
       interaction,
-      "Daily tasks are only available inside the server."
+      "Daily tasks can only be completed inside the server."
     );
   }
 
@@ -4187,60 +4641,98 @@ async function beginTask(
     );
   }
 
-  if (rotatingTasks) {
-    return replyPrivate(
-      interaction,
-      "New daily tasks are being prepared. Please try again."
-    );
-  }
-
   const cycle =
     getCurrentCycle();
 
   if (
     !cycle ||
-    cycle.id !== expectedCycleId
+    cycle.id !== cycleId
   ) {
     return replyPrivate(
       interaction,
-      "These tasks have expired. Use the latest daily task panel."
+      "These daily tasks have expired. Please use the latest daily task panel."
     );
   }
 
+  const progress =
+    getProgress(
+      interaction.guildId,
+      interaction.user.id
+    );
+
   const task =
-    cycle.tasks.find(
+    progress?.tasks.find(
       item =>
-        item.id === taskId
+        item.id === Number(taskId)
     );
 
   if (!task) {
     return replyPrivate(
       interaction,
-      "This daily task does not exist."
+      "This task is unavailable."
+    );
+  }
+
+  if (task.completed) {
+    return replyPrivate(
+      interaction,
+      "You have already completed this task."
+    );
+  }
+
+  if (!task.unlocked) {
+    return replyPrivate(
+      interaction,
+      "Complete your previous task before starting this one."
     );
   }
 
   if (
-    isTaskCompleted(
-      interaction.guildId,
-      interaction.user.id,
-      taskId
-    )
+    task.type === "examination"
   ) {
-    return replyPrivate(
-      interaction,
-      "You have already completed this daily task."
+    const embed =
+      createTaskEmbed(
+        "Daily Examination Challenge",
+
+        `Complete an examination with a score of at least **${task.minimumScore}%**.\n\n` +
+
+        `**How to complete:**\n` +
+
+        `1. Use the \`/examination\` command in the surgery channel.\n` +
+
+        `2. Start an available examination or practice examination.\n` +
+
+        `3. Complete the examination and achieve the required score.\n\n` +
+
+        `Your daily task progress will update automatically.\n\n` +
+
+        `**Next Reset:** ${discordTimestamp(cycle.expiresAt)}`
+      );
+
+    const payload = {
+      embeds: [embed],
+      ephemeral: true
+    };
+
+    if (
+      interaction.deferred ||
+      interaction.replied
+    ) {
+      return interaction.followUp(
+        payload
+      );
+    }
+
+    return interaction.reply(
+      payload
     );
   }
-if (task.type === "examination") {
-  return replyPrivate(
-    interaction,
-    `Daily Examination Challenge\n\n` +
-    `${task.description}\n\n` +
-    `Use /examination and select Practice Examination or Start Examination.\n\n` +
-    `Your progress will be recorded automatically.`
+
+  await recoverActiveSession(
+    interaction.guildId,
+    interaction.user.id
   );
-}
+
   const unavailable =
     getAvailability(
       interaction.guildId,
@@ -4254,11 +4746,47 @@ if (task.type === "examination") {
     );
   }
 
+  const latestCycle =
+    getCurrentCycle();
+
+  if (
+    !latestCycle ||
+    latestCycle.id !== cycleId
+  ) {
+    return replyPrivate(
+      interaction,
+      "Your daily tasks have reset. Please open the latest task panel."
+    );
+  }
+
+  const latestProgress =
+    getProgress(
+      interaction.guildId,
+      interaction.user.id
+    );
+
+  const latestTask =
+    latestProgress?.tasks.find(
+      item =>
+        item.id === Number(taskId)
+    );
+
+  if (
+    !latestTask ||
+    latestTask.completed ||
+    !latestTask.unlocked
+  ) {
+    return replyPrivate(
+      interaction,
+      "This task is no longer available."
+    );
+  }
+
   const session =
     createSession(
       interaction,
-      task,
-      cycle
+      latestTask,
+      latestCycle
     );
 
   normalizeExclusiveRequirements(
@@ -4271,12 +4799,12 @@ if (task.type === "examination") {
       session.userId
     );
 
-  session.busy = true;
-
   sessions.set(
     key,
     session
   );
+
+  session.busy = true;
 
   try {
     await interaction.deferReply({
@@ -4288,17 +4816,23 @@ if (task.type === "examination") {
         session
       );
 
+    const currentCycle =
+      getCurrentCycle();
+
     if (
       session.finished ||
-      getCurrentCycle()?.id !==
-        session.cycleId
+      !currentCycle ||
+      currentCycle.id !== session.cycleId
     ) {
       releaseSession(session);
 
       return interaction.editReply({
         content:
-          "The daily tasks have reset. Please start again.",
-        components: []
+          "This daily task has expired.",
+
+        components: [],
+        embeds: [],
+        attachments: []
       });
     }
 
@@ -4306,20 +4840,38 @@ if (task.type === "examination") {
       await interaction.editReply(
         imagePayload(
           buffer,
+
           getTaskToolButtons(
             session
           ),
+
           `<@${session.userId}>`
         )
       );
 
-    session.message = message;
-    session.messageId = message.id;
+    session.message =
+      message;
+
+    session.messageId =
+      message.id;
 
     session.updatedAt =
       Date.now();
 
+    if (session.finished) {
+      await message.edit({
+        content:
+          "This task surgery is no longer active.",
+
+        components: []
+      }).catch(() => {});
+
+      return;
+    }
+
     session.busy = false;
+
+    return message;
   } catch (error) {
     releaseSession(session);
 
@@ -4328,23 +4880,32 @@ if (task.type === "examination") {
       error
     );
 
-    if (interaction.deferred) {
-      await interaction.editReply({
+    if (
+      interaction.deferred ||
+      interaction.replied
+    ) {
+      return interaction.editReply({
         content:
-          "Unable to start the task surgery. Please try again.",
-        components: []
+          "Unable to start your task surgery. Please try again.",
+
+        components: [],
+        embeds: [],
+        attachments: []
       }).catch(() => {});
-    } else {
-      await replyPrivate(
-        interaction,
-        "Unable to start the task surgery."
-      ).catch(() => {});
     }
+
+    return replyPrivate(
+      interaction,
+      "Unable to start your task surgery. Please try again."
+    );
+  } finally {
+    session.busy = false;
   }
 }
 
 async function showProgress(
-  interaction
+  interaction,
+  selectedTaskId = null
 ) {
   if (!interaction.guildId) {
     return replyPrivate(
@@ -4353,25 +4914,45 @@ async function showProgress(
     );
   }
 
-  await interaction.deferReply({
-    ephemeral: true
-  });
+  try {
+    await interaction.deferReply({
+      ephemeral: true
+    });
 
-  const buffer =
-    await renderProgress(
-      interaction.guildId,
-      interaction.user.id,
-      interaction.user.username
+    const payload =
+      await buildPersonalTaskPayload(
+        interaction,
+        selectedTaskId
+      );
+
+    return interaction.editReply(
+      payload
+    );
+  } catch (error) {
+    console.error(
+      "[TASK] Show progress:",
+      error
     );
 
-  const image =
-    await addEntertainmentFooter(
-      buffer
-    );
+    if (
+      interaction.deferred ||
+      interaction.replied
+    ) {
+      return interaction.editReply({
+        content:
+          "Unable to load your daily tasks. Please try again.",
 
-  return interaction.editReply(
-    imagePayload(image)
-  );
+        components: [],
+        embeds: [],
+        attachments: []
+      }).catch(() => {});
+    }
+
+    return replyPrivate(
+      interaction,
+      "Unable to load your daily tasks."
+    );
+  }
 }
 
 async function handleDailyButton(
@@ -4390,17 +4971,7 @@ async function handleDailyButton(
   ) {
     return replyPrivate(
       interaction,
-      "This is not the daily task channel."
-    );
-  }
-
-  if (
-    interaction.message.id !==
-    database.panel.messageId
-  ) {
-    return replyPrivate(
-      interaction,
-      "This daily task panel is no longer active."
+      `Please use the daily task panel in <#${TASK_CHANNEL_ID}>.`
     );
   }
 
@@ -4413,11 +4984,23 @@ async function handleDailyButton(
   ) {
     return replyPrivate(
       interaction,
-      "These daily tasks have expired."
+      "This daily task panel has expired."
     );
   }
 
   if (
+    database.panel?.messageId &&
+    interaction.message?.id !==
+      database.panel.messageId
+  ) {
+    return replyPrivate(
+      interaction,
+      "Please use the latest daily task panel."
+    );
+  }
+
+  if (
+    action === "personal" ||
     action === "progress"
   ) {
     return showProgress(
@@ -4425,11 +5008,65 @@ async function handleDailyButton(
     );
   }
 
+  return replyPrivate(
+    interaction,
+    "This task button is outdated. Please use My Daily Tasks."
+  );
+}
+
+async function handlePersonalButton(
+  interaction,
+  parts
+) {
+  const cycleId =
+    parts[2];
+
+  const ownerId =
+    parts[3];
+
+  const action =
+    parts[4];
+
   const taskId =
-    Number(action);
+    Number(parts[5]);
 
   if (
-    ![1, 2, 3].includes(taskId)
+    interaction.user.id !==
+    ownerId
+  ) {
+    return replyPrivate(
+      interaction,
+      "These daily tasks belong to another surgeon."
+    );
+  }
+
+  if (
+    interaction.channelId !==
+    TASK_CHANNEL_ID
+  ) {
+    return replyPrivate(
+      interaction,
+      `Daily tasks are available in <#${TASK_CHANNEL_ID}>.`
+    );
+  }
+
+  const cycle =
+    getCurrentCycle();
+
+  if (
+    !cycle ||
+    cycle.id !== cycleId
+  ) {
+    return replyPrivate(
+      interaction,
+      "Your daily tasks have expired. Open the latest daily task panel."
+    );
+  }
+
+  if (
+    !Number.isInteger(taskId) ||
+    taskId < 1 ||
+    taskId > 3
   ) {
     return replyPrivate(
       interaction,
@@ -4437,10 +5074,78 @@ async function handleDailyButton(
     );
   }
 
-  return beginTask(
+  const progress =
+    getProgress(
+      interaction.guildId,
+      interaction.user.id
+    );
+
+  const task =
+    progress?.tasks.find(
+      item => item.id === taskId
+    );
+
+  if (!task) {
+    return replyPrivate(
+      interaction,
+      "This task does not exist."
+    );
+  }
+
+  if (!task.unlocked) {
+    return replyPrivate(
+      interaction,
+      "Complete your previous task to unlock this objective."
+    );
+  }
+
+  if (action === "start") {
+    return beginTask(
+      interaction,
+      cycleId,
+      taskId
+    );
+  }
+
+  if (action === "open") {
+    return showProgress(
+      interaction,
+      taskId
+    );
+  }
+
+  if (
+    action === "view" ||
+    action === "refresh"
+  ) {
+    try {
+      await interaction.deferUpdate();
+
+      const payload =
+        await buildPersonalTaskPayload(
+          interaction,
+          taskId
+        );
+
+      return interaction.editReply(
+        payload
+      );
+    } catch (error) {
+      console.error(
+        "[TASK] Personal navigation:",
+        error
+      );
+
+      return replyPrivate(
+        interaction,
+        "Unable to update your daily task panel."
+      );
+    }
+  }
+
+  return replyPrivate(
     interaction,
-    taskId,
-    cycleId
+    "Invalid task action."
   );
 }
 
@@ -4463,12 +5168,14 @@ async function handleRetryButton(
   ) {
     return replyPrivate(
       interaction,
-      "This task result belongs to another surgeon."
+      "Only the original surgeon can continue this task."
     );
   }
 
   if (
-    ![1, 2, 3].includes(taskId)
+    !Number.isInteger(taskId) ||
+    taskId < 1 ||
+    taskId > 3
   ) {
     return replyPrivate(
       interaction,
@@ -4478,8 +5185,8 @@ async function handleRetryButton(
 
   return beginTask(
     interaction,
-    taskId,
-    cycleId
+    cycleId,
+    taskId
   );
 }
 
@@ -4496,6 +5203,13 @@ async function handleToolButton(
   const tool =
     parts[4];
 
+  if (!interaction.guildId) {
+    return replyPrivate(
+      interaction,
+      "This surgery is unavailable."
+    );
+  }
+
   const session =
     getSession(
       interaction.guildId,
@@ -4506,47 +5220,79 @@ async function handleToolButton(
     !session ||
     session.id !== sessionId
   ) {
+    const otherSession =
+      Array.from(
+        sessions.values()
+      ).find(
+        item =>
+          item.id === sessionId &&
+          item.guildId === interaction.guildId
+      );
+
+    if (otherSession) {
+      return replyPrivate(
+        interaction,
+        "Only the assigned surgeon can use these tools."
+      );
+    }
+
     return replyPrivate(
       interaction,
-      "This task surgery is no longer active or belongs to another surgeon."
+      "This task surgery is no longer active."
     );
   }
 
   if (
-    interaction.message.id !==
-    session.messageId
+    session.userId !==
+    interaction.user.id
   ) {
     return replyPrivate(
       interaction,
-      "This surgery panel is no longer active."
+      "This surgery belongs to another surgeon."
     );
   }
 
   if (
-    session.finished
+    session.channelId !==
+    interaction.channelId
   ) {
     return replyPrivate(
       interaction,
-      "This task surgery has already ended."
+      "This surgery is unavailable in this channel."
     );
   }
 
   if (
-    revision !==
-    session.revision
+    session.messageId &&
+    interaction.message?.id !==
+      session.messageId
   ) {
     return replyPrivate(
       interaction,
-      "The surgery panel has changed. Please use the updated buttons."
+      "This surgery message is outdated."
+    );
+  }
+
+  if (session.finished) {
+    return replyPrivate(
+      interaction,
+      "This surgery has already ended."
+    );
+  }
+
+  if (session.busy) {
+    return replyPrivate(
+      interaction,
+      "Your previous action is still being processed."
     );
   }
 
   if (
-    session.busy
+    revision !== session.revision
   ) {
     return replyPrivate(
       interaction,
-      "Your previous surgical action is still processing."
+      "The surgery has already been updated. Please use the latest buttons."
     );
   }
 
@@ -4564,17 +5310,45 @@ async function handleToolButton(
 
     return replyPrivate(
       interaction,
-      "This daily task has expired."
+      "Your daily tasks have expired."
     );
   }
 
   if (
-    tool !== "cancel" &&
-    !Object.prototype.hasOwnProperty.call(
-      EMOJIS,
-      tool
-    )
+    Date.now() -
+      session.updatedAt >=
+      CONFIG.sessionTimeout
   ) {
+    await expireSession(
+      session,
+      "Your task surgery expired due to inactivity."
+    );
+
+    return replyPrivate(
+      interaction,
+      "Your surgery has expired. You may start a new one."
+    );
+  }
+
+  const validTools = [
+    "antiseptic",
+    "scalpel",
+    "fix",
+    "labkit",
+    "antibiotics",
+    "splint",
+    "clamp",
+    "sponge",
+    "transfusion",
+    "anesthetic",
+    "defibrillator",
+    "pins",
+    "stitches",
+    "ultrasound",
+    "cancel"
+  ];
+
+  if (!validTools.includes(tool)) {
     return replyPrivate(
       interaction,
       "Invalid surgical tool."
@@ -4582,7 +5356,6 @@ async function handleToolButton(
   }
 
   if (
-    tool !== "cancel" &&
     !canUseTaskTool(
       session,
       tool
@@ -4596,45 +5369,95 @@ async function handleToolButton(
 
   session.busy = true;
 
+  let backup = null;
+
   try {
     await interaction.deferUpdate();
 
+    if (session.finished) {
+      return;
+    }
+
+    const currentCycle =
+      getCurrentCycle();
+
     if (
-      session.finished ||
-      getCurrentCycle()?.id !==
+      !currentCycle ||
+      currentCycle.id !==
         session.cycleId
     ) {
-      if (!session.finished) {
-        await expireSession(
-          session
-        );
-      }
+      await expireSession(
+        session,
+        "Your daily tasks have reset."
+      );
 
       return;
+    }
+
+    if (
+      !session.message &&
+      interaction.message
+    ) {
+      session.message =
+        interaction.message;
+
+      session.messageId =
+        interaction.message.id;
     }
 
     if (tool === "cancel") {
       return await finishTaskSession(
         session,
         false,
-        "You abandoned the task surgery."
+        "The surgeon abandoned the treatment."
       );
     }
 
-    const result =
-      session.taskType === "exclusive"
-        ? applyExclusiveTool(
-            session,
-            tool
-          )
-        : applyNormalTaskTool(
-            session,
-            tool
-          );
+    backup = {
+      patient:
+        clone(session.patient),
 
-    session.revision++;
+      toolUsage:
+        clone(session.toolUsage),
+
+      repairsCompleted:
+        session.repairsCompleted,
+
+      revision:
+        session.revision,
+
+      feedback:
+        session.feedback,
+
+      updatedAt:
+        session.updatedAt
+    };
+
+    let result;
+
+    if (
+      session.taskType ===
+      "exclusive"
+    ) {
+      result =
+        applyExclusiveTool(
+          session,
+          tool
+        );
+    } else {
+      result =
+        applyNormalTaskTool(
+          session,
+          tool
+        );
+    }
+
+    session.revision += 1;
 
     session.updatedAt =
+      Date.now();
+
+    session.patient.updatedAt =
       Date.now();
 
     if (result.finished) {
@@ -4649,30 +5472,52 @@ async function handleToolButton(
       session
     );
   } catch (error) {
+    if (
+      Number(error.code) === 10008 ||
+      Number(error.code) === 10003
+    ) {
+      releaseSession(session);
+
+      return replyPrivate(
+        interaction,
+        "Your surgery message was deleted. You can now start another task surgery."
+      );
+    }
+
+    if (
+      backup &&
+      !session.finished
+    ) {
+      session.patient =
+        backup.patient;
+
+      session.toolUsage =
+        backup.toolUsage;
+
+      session.repairsCompleted =
+        backup.repairsCompleted;
+
+      session.revision =
+        backup.revision;
+
+      session.feedback =
+        backup.feedback;
+
+      session.updatedAt =
+        backup.updatedAt;
+    }
+
     console.error(
-      "[TASK] Surgical action:",
+      "[TASK] Surgical tool:",
       error
     );
 
-    if (
-      Number(error.code) === 10008
-    ) {
-      releaseSession(
-        session
+    if (!session.finished) {
+      return replyPrivate(
+        interaction,
+        "Unable to process this tool. Please try again."
       );
-
-      return;
     }
-
-    await expireSession(
-      session,
-      "A technical issue interrupted your task surgery. You may start again without a penalty."
-    );
-
-    await replyPrivate(
-      interaction,
-      "The surgery was interrupted by a technical issue."
-    ).catch(() => {});
   } finally {
     session.busy = false;
   }
@@ -4690,55 +5535,67 @@ async function handleButton(
     return false;
   }
 
-  loadDatabase();
-
   const parts =
     interaction.customId.split(":");
 
+  const action =
+    parts[1];
+
   try {
-    switch (parts[1]) {
-      case "daily":
-        await handleDailyButton(
-          interaction,
-          parts
-        );
+    loadDatabase();
 
-        return true;
+    if (action === "daily") {
+      await handleDailyButton(
+        interaction,
+        parts
+      );
 
-      case "retry":
-        await handleRetryButton(
-          interaction,
-          parts
-        );
-
-        return true;
-
-      case "tool":
-        await handleToolButton(
-          interaction,
-          parts
-        );
-
-        return true;
-
-      default:
-        await replyPrivate(
-          interaction,
-          "Invalid task interaction."
-        );
-
-        return true;
+      return true;
     }
+
+    if (action === "personal") {
+      await handlePersonalButton(
+        interaction,
+        parts
+      );
+
+      return true;
+    }
+
+    if (action === "retry") {
+      await handleRetryButton(
+        interaction,
+        parts
+      );
+
+      return true;
+    }
+
+    if (action === "tool") {
+      await handleToolButton(
+        interaction,
+        parts
+      );
+
+      return true;
+    }
+
+    await replyPrivate(
+      interaction,
+      "This daily task button is invalid."
+    );
+
+    return true;
   } catch (error) {
     console.error(
-      "[TASK] Button interaction:",
+      "[TASK] Interaction:",
       error
     );
 
     await replyPrivate(
       interaction,
-      "A technical issue occurred while processing your task."
-    ).catch(() => {});
+      "An error occurred while processing your daily task. Please try again."
+    );
 
     return true;
   }
@@ -4747,8 +5604,6 @@ async function handleButton(
 async function execute(
   interaction
 ) {
-  loadDatabase();
-
   if (!interaction.guildId) {
     return replyPrivate(
       interaction,
@@ -4757,16 +5612,23 @@ async function execute(
   }
 
   if (
-    !getCurrentCycle()
+    interaction.channelId !==
+    TASK_CHANNEL_ID
   ) {
-    await replyPrivate(
+    return replyPrivate(
       interaction,
-      "New daily tasks are being prepared."
+      `Please visit <#${TASK_CHANNEL_ID}> to view your daily tasks.`
     );
+  }
 
-    await runScheduler();
+  const cycle =
+    getCurrentCycle();
 
-    return;
+  if (!cycle) {
+    return replyPrivate(
+      interaction,
+      "New daily tasks are being prepared. Please try again shortly."
+    );
   }
 
   return showProgress(
@@ -4781,16 +5643,18 @@ async function handleMessageDelete(
     return;
   }
 
-  loadDatabase();
-
-  for (const session of sessions.values()) {
+  for (
+    const session of
+    sessions.values()
+  ) {
     if (
       session.messageId ===
-      message.id
+        message.id ||
+
+      session.message?.id ===
+        message.id
     ) {
-      releaseSession(
-        session
-      );
+      releaseSession(session);
 
       console.log(
         `[TASK] Released deleted surgery session for ${session.userId}.`
@@ -4799,22 +5663,24 @@ async function handleMessageDelete(
   }
 
   if (
-    message.id !==
-    database.panel.messageId
+    database.panel?.messageId ===
+    message.id
   ) {
-    return;
-  }
+    database.panel.messageId =
+      null;
 
-  database.panel.messageId =
-    null;
+    try {
+      saveDatabase();
+    } catch (error) {
+      console.error(
+        "[TASK] Save deleted panel:",
+        error
+      );
+    }
 
-  saveDatabase();
-
-  if (
-    !rotatingTasks &&
-    !schedulerBusy
-  ) {
-    await runScheduler();
+    if (clientInstance) {
+      await runScheduler();
+    }
   }
 }
 
@@ -4827,24 +5693,98 @@ async function handleMessageDeleteBulk(
 
   const collection =
     typeof messages.values ===
-      "function"
-      ? messages.values()
-      : messages;
+    "function"
+      ? Array.from(
+          messages.values()
+        )
+      : Array.isArray(messages)
+        ? messages
+        : [];
 
-  for (const message of collection) {
-    await handleMessageDelete(
-      message
+  let panelDeleted = false;
+
+  const deletedIds =
+    new Set(
+      collection
+        .filter(
+          message => message?.id
+        )
+        .map(
+          message => message.id
+        )
     );
+
+  for (
+    const session of
+    sessions.values()
+  ) {
+    if (
+      deletedIds.has(
+        session.messageId
+      ) ||
+
+      deletedIds.has(
+        session.message?.id
+      )
+    ) {
+      releaseSession(session);
+
+      console.log(
+        `[TASK] Released bulk-deleted surgery session for ${session.userId}.`
+      );
+    }
+  }
+
+  if (
+    database.panel?.messageId &&
+    deletedIds.has(
+      database.panel.messageId
+    )
+  ) {
+    database.panel.messageId =
+      null;
+
+    panelDeleted = true;
+  }
+
+  if (panelDeleted) {
+    try {
+      saveDatabase();
+    } catch (error) {
+      console.error(
+        "[TASK] Save bulk-deleted panel:",
+        error
+      );
+    }
+
+    if (clientInstance) {
+      await runScheduler();
+    }
   }
 }
 
-function getDailyTasks() {
+function getDailyTasks(
+  guildId = null,
+  userId = null
+) {
   const cycle =
     getCurrentCycle();
 
-  return cycle
-    ? clone(cycle)
-    : null;
+  if (!cycle) {
+    return null;
+  }
+
+  if (
+    guildId &&
+    userId
+  ) {
+    return getProgress(
+      guildId,
+      userId
+    );
+  }
+
+  return clone(cycle);
 }
 
 function getExclusiveDiagnoses() {
@@ -4860,8 +5800,8 @@ module.exports = {
   handleButton,
   handleMessageDelete,
   handleMessageDeleteBulk,
-recordSurgery,
-recordExamination,
+  recordSurgery,
+  recordExamination,
   isTaskActive,
   getProgress,
   getDailyTasks,
