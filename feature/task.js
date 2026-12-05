@@ -4244,7 +4244,28 @@ async function finishTaskSession(
         "The surgery was successful, but task progress could not be saved.";
     }
   }
+let rewardText = "";
 
+if (success && result?.counted) {
+  try {
+    const economy = require("./economy.js");
+
+    const reward = await economy.grantSurgeryReward(
+      session.patient
+    );
+
+    if (reward?.rewarded) {
+      rewardText = economy.formatSurgeryReward(reward);
+    }
+  } catch (error) {
+    console.error(
+      "[TASK] Economy reward:",
+      error
+    );
+
+    rewardText = "Surgery rewards could not be processed.";
+  }
+}
   releaseSession(session);
 
   if (!session.message) {
@@ -4282,7 +4303,13 @@ async function finishTaskSession(
 
         true
       );
-
+if (rewardText) {
+  embed.addFields({
+    name: "Rewards",
+    value: rewardText.replace("**Surgery Rewards**\n", ""),
+    inline: false
+  });
+}
     await session.message.edit({
       ...imagePayload(
         buffer,
@@ -4314,7 +4341,7 @@ async function finishTaskSession(
 
       await session.message.edit({
         content:
-          `${success ? "Surgery successful." : "Surgery failed."}\n${description || ""}`,
+`${success ? "Surgery successful." : "Surgery failed."}\n${description || ""}${rewardText ? `\n\n${rewardText}` : ""}`,
 
         embeds: [],
         attachments: [],
