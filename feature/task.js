@@ -2607,7 +2607,7 @@ function getPersonalTaskButtons(
     new ActionRowBuilder()
       .addComponents(
         createButton(
-          `${prefix}:view:${previous?.id || selectedTask.id}`,
+`${prefix}:previous:${previous?.id || selectedTask.id}`,
           "Previous",
           ButtonStyle.Secondary,
           !previous
@@ -4986,7 +4986,8 @@ if (
   }
 
   if (
-    action === "view" ||
+action === "view" ||
+action === "previous" ||
     action === "refresh"
   ) {
     try {
