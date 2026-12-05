@@ -392,6 +392,378 @@ const CUSTOM_DIAGNOSES = [
     difficulty: 4,
     challenging: true
   }
+
+  {
+  name: "Clouded Vision (Customs)",
+  cuts: 1,
+  visibility: 0,
+  difficulty: 1,
+  description: "The operation site is completely obscured."
+},
+{
+  name: "Rubber Spine (Customs)",
+  cuts: 1,
+  broken: 1,
+  difficulty: 1,
+  description: "The patient's spine has become unusually flexible."
+},
+{
+  name: "Sleeping Nerves (Customs)",
+  cuts: 1,
+  condition: "Hyperactive",
+  difficulty: 1,
+  description: "The patient's nervous system is unusually active."
+},
+{
+  name: "Crystal Rash (Customs)",
+  cuts: 1,
+  dirt: 3,
+  difficulty: 1,
+  description: "Crystalline particles have contaminated the skin."
+},
+{
+  name: "Leaky Veins (Customs)",
+  cuts: 1,
+  bleeding: 2,
+  blood: 85,
+  difficulty: 1,
+  description: "Several small blood vessels are leaking."
+},
+{
+  name: "Bubble Lung (Customs)",
+  cuts: 2,
+  difficulty: 1,
+  description: "An unusual air pocket has formed inside the lung."
+},
+{
+  name: "Sticky Bones (Customs)",
+  cuts: 0,
+  broken: 2,
+  type: "bones",
+  difficulty: 1,
+  description: "The patient's bones have fused incorrectly."
+},
+{
+  name: "Sugar Fever (Customs)",
+  cuts: 0,
+  temp: 103,
+  fever: 0.4,
+  type: "flu",
+  difficulty: 1,
+  description: "A strange sugary infection is raising body temperature."
+},
+{
+  name: "Paper Skin (Customs)",
+  cuts: 1,
+  bleeding: 1,
+  difficulty: 1,
+  description: "The patient's skin tears unusually easily."
+},
+{
+  name: "Twisted Thumb (Customs)",
+  cuts: 1,
+  shattered: 1,
+  difficulty: 1,
+  description: "A small but complicated fracture requires treatment."
+},
+
+  {
+  name: "Phantom Fever (Customs)",
+  cuts: 1,
+  temp: 104,
+  fever: 0.5,
+  mechanic: "relapse",
+  difficulty: 2,
+  maxTurns: 24,
+  description: "The patient's fever repeatedly returns."
+},
+{
+  name: "Glass Skeleton (Customs)",
+  cuts: 2,
+  shattered: 1,
+  mechanic: "fragile",
+  difficulty: 2,
+  description: "The patient's bones fracture under surgical pressure."
+},
+{
+  name: "Midnight Blindness (Customs)",
+  cuts: 2,
+  visibility: 30,
+  mechanic: "blind",
+  difficulty: 2,
+  description: "Visibility periodically deteriorates."
+},
+{
+  name: "Restless Spirit (Customs)",
+  cuts: 2,
+  mechanic: "restless",
+  difficulty: 2,
+  description: "The patient struggles to remain unconscious."
+},
+{
+  name: "Crimson Leak (Customs)",
+  cuts: 2,
+  blood: 65,
+  bleeding: 1,
+  mechanic: "hemorrhage",
+  difficulty: 2,
+  description: "Hidden internal bleeding causes sudden blood loss."
+},
+{
+  name: "Rotten Tissue (Customs)",
+  cuts: 2,
+  dirt: 2,
+  temp: 102,
+  fever: 0.3,
+  mechanic: "contamination",
+  difficulty: 2,
+  description: "Damaged tissue contaminates new incisions."
+},
+{
+  name: "Echo Heart (Customs)",
+  cuts: 1,
+  heartRisk: 0.04,
+  mechanic: "cardiac",
+  difficulty: 2,
+  description: "The patient's heartbeat is dangerously irregular."
+},
+{
+  name: "Reversed Healing (Customs)",
+  cuts: 2,
+  bleeding: 1,
+  mechanic: "reopen",
+  difficulty: 2,
+  description: "Damaged vessels repeatedly reopen."
+},
+{
+  name: "Corrupted Cells (Customs)",
+  cuts: 2,
+  temp: 104,
+  fever: 0.5,
+  mechanic: "rebound",
+  difficulty: 2,
+  description: "The infection responds unpredictably to antibiotics."
+},
+{
+  name: "Static Shock (Customs)",
+  cuts: 2,
+  blood: 80,
+  visibility: 60,
+  mechanic: "shock",
+  difficulty: 2,
+  description: "Periodic shocks destabilize the patient."
+},
+  {
+  name: "Scarlet Collapse (Customs)",
+  cuts: 2,
+  blood: 35,
+  bleeding: 2,
+  mechanic: "hemorrhage",
+  maxTurns: 24,
+  difficulty: 3,
+  description: "Critical blood loss requires immediate attention."
+},
+{
+  name: "Obsidian Bones (Customs)",
+  cuts: 2,
+  broken: 2,
+  shattered: 2,
+  mechanic: "fragile",
+  maxTurns: 30,
+  difficulty: 3,
+  description: "Brittle obsidian-like bones fracture during treatment."
+},
+{
+  name: "Silent Cardiac Arrest (Customs)",
+  cuts: 1,
+  heartStopped: true,
+  blood: 60,
+  mechanic: "cardiac",
+  maxTurns: 18,
+  difficulty: 3,
+  description: "The patient appears motionless and unresponsive."
+},
+{
+  name: "Nightmare Syndrome (Customs)",
+  cuts: 3,
+  condition: "Hyperactive",
+  mechanic: "restless",
+  maxTurns: 28,
+  difficulty: 3,
+  description: "The patient is experiencing violent resistance to sedation."
+},
+{
+  name: "Blackout Infection (Customs)",
+  cuts: 2,
+  temp: 105,
+  fever: 0.6,
+  visibility: 0,
+  mechanic: "blind",
+  maxTurns: 28,
+  difficulty: 3,
+  description: "A spreading infection repeatedly obscures the operation site."
+},
+{
+  name: "Necrotic Bloom (Customs)",
+  cuts: 3,
+  dirt: 3,
+  temp: 105,
+  fever: 0.6,
+  mechanic: "contamination",
+  maxTurns: 30,
+  difficulty: 3,
+  description: "An aggressive growth contaminates exposed tissue."
+},
+{
+  name: "Cracked Core (Customs)",
+  cuts: 2,
+  blood: 55,
+  broken: 2,
+  mechanic: "shock",
+  maxTurns: 24,
+  difficulty: 3,
+  description: "Internal damage causes recurring shock."
+},
+{
+  name: "Recurrent Plague (Customs)",
+  cuts: 2,
+  temp: 106,
+  fever: 0.8,
+  condition: "Antibiotic Resistant",
+  mechanic: "relapse",
+  maxTurns: 30,
+  difficulty: 3,
+  description: "A persistent infection repeatedly returns after treatment."
+},
+{
+  name: "Ruptured Vessel (Customs)",
+  cuts: 3,
+  startingIncisions: 1,
+  blood: 65,
+  bleeding: 2,
+  mechanic: "reopen",
+  maxTurns: 26,
+  difficulty: 3,
+  description: "The patient arrives with an existing open wound."
+},
+{
+  name: "Mutating Virus (Customs)",
+  cuts: 1,
+  temp: 106,
+  fever: 0.9,
+  mechanic: "rebound",
+  maxTurns: 22,
+  difficulty: 3,
+  description: "The virus changes its response to treatment."
+},
+  {
+  name: "Last Heartbeat (Customs)",
+  cuts: 1,
+  heartStopped: true,
+  blood: 45,
+  maxTurns: 12,
+  mechanic: "cardiac",
+  difficulty: 4,
+  challenging: true,
+  description: "The patient has very little time remaining."
+},
+{
+  name: "False Recovery (Customs)",
+  cuts: 1,
+  temp: 104,
+  fever: 0.6,
+  mechanic: "relapse",
+  maxTurns: 14,
+  difficulty: 4,
+  challenging: true,
+  description: "The patient's condition may appear to improve temporarily."
+},
+{
+  name: "Vanishing Pulse (Customs)",
+  cuts: 1,
+  blood: 30,
+  bleeding: 2,
+  mechanic: "hemorrhage",
+  maxTurns: 14,
+  difficulty: 4,
+  challenging: true,
+  description: "The patient's pulse is fading rapidly."
+},
+{
+  name: "Shattered Silence (Customs)",
+  cuts: 1,
+  shattered: 2,
+  visibility: 40,
+  maxTurns: 17,
+  difficulty: 4,
+  challenging: true,
+  description: "Hidden fractures must be identified and repaired quickly."
+},
+{
+  name: "The Blind Surgeon (Customs)",
+  cuts: 1,
+  visibility: 0,
+  mechanic: "blind",
+  maxTurns: 12,
+  difficulty: 4,
+  challenging: true,
+  description: "The operation site repeatedly disappears from view."
+},
+{
+  name: "Sleepless Curse (Customs)",
+  cuts: 2,
+  condition: "Hyperactive",
+  mechanic: "restless",
+  maxTurns: 16,
+  difficulty: 4,
+  challenging: true,
+  description: "The patient refuses to remain unconscious."
+},
+{
+  name: "Terminal Contamination (Customs)",
+  cuts: 1,
+  dirt: 3,
+  temp: 105,
+  fever: 0.5,
+  mechanic: "contamination",
+  maxTurns: 15,
+  difficulty: 4,
+  challenging: true,
+  description: "Every incision risks further contamination."
+},
+{
+  name: "Emergency Awakening (Customs)",
+  cuts: 2,
+  startingIncisions: 1,
+  blood: 65,
+  bleeding: 1,
+  mechanic: "restless",
+  maxTurns: 14,
+  difficulty: 4,
+  challenging: true,
+  description: "The patient arrives awake with an unfinished operation."
+},
+{
+  name: "Zero Hour (Customs)",
+  cuts: 1,
+  temp: 107,
+  fever: 0.5,
+  maxTurns: 12,
+  difficulty: 4,
+  challenging: true,
+  description: "A critical infection leaves almost no room for mistakes."
+},
+{
+  name: "Paradox Syndrome (Customs)",
+  cuts: 1,
+  blood: 50,
+  visibility: 40,
+  mechanic: "shock",
+  maxTurns: 13,
+  difficulty: 4,
+  challenging: true,
+  description: "Several symptoms contradict the patient's apparent stability."
+}
 ].map(d => ({
   ...d,
   custom: true,
@@ -1193,7 +1565,13 @@ diagnosis = pick(
 
     diagnosis: diagnosis.name,
     isMalady: Boolean(diagnosis.isMalady),
+custom: Boolean(diagnosis.custom),
 
+difficulty: diagnosis.difficulty || 2,
+
+maxTurns: diagnosis.maxTurns || null,
+
+mechanic: diagnosis.mechanic || null,
     type: diagnosis.type || "operation",
 
     diagnosed: Boolean(diagnosis.known),
@@ -1206,7 +1584,7 @@ diagnosis = pick(
 
     requiredCuts: diagnosis.cuts,
 
-    incisions: 0,
+incisions: diagnosis.startingIncisions || 0,
 
     broken: diagnosis.broken || 0,
     shattered: diagnosis.shattered || 0,
@@ -1224,7 +1602,7 @@ diagnosis = pick(
 
     sleep: 0,
 
-    heartStopped: false,
+heartStopped: Boolean(diagnosis.heartStopped),
     heartTurns: 0,
     heartRisk: diagnosis.heartRisk ?? 0.005,
 
@@ -1559,6 +1937,17 @@ function checkResult(p) {
         : "You successfully completed the surgery!"
     );
   }
+  if (
+  !p.finished &&
+  p.maxTurns &&
+  p.turns >= p.maxTurns
+) {
+  return finish(
+    p,
+    false,
+    "You ran out of turns before stabilizing the patient!"
+  );
+}
 }
 
 function unlockFix(p) {
@@ -1860,7 +2249,7 @@ p.dirt +=
 
   if (p.finished) return;
 
-  maladyEvents(p);
+applyCustomComplication(p, tool);
 
   if (
     !p.heartStopped &&
@@ -1958,7 +2347,109 @@ function applySkillFail(p, tool, rate) {
 // ==========================================
 // SURGERY ENGINE
 // ==========================================
+function applyCustomComplication(p, tool) {
+  if (
+    !p.custom ||
+    !p.mechanic ||
+    p.finished ||
+    p.fixed
+  ) return;
 
+  const warn = text => {
+    p.feedback += "\n" + text;
+  };
+
+  switch (p.mechanic) {
+    case "relapse":
+      if (p.turns % 4 === 0) {
+        p.fever += 0.25;
+        p.temp += 0.4;
+        warn("The infection has returned.");
+      }
+      break;
+
+    case "fragile":
+      if (
+        tool === "scalpel" &&
+        p.broken + p.shattered < 3
+      ) {
+        p.broken++;
+        warn("A fragile bone has fractured.");
+      }
+      break;
+
+    case "blind":
+      if (p.turns % 4 === 0 && tool !== "sponge") {
+        p.visibility = Math.max(
+          0,
+          p.visibility - 45
+        );
+        warn("The operation site suddenly became obscured.");
+      }
+      break;
+
+    case "restless":
+      if (p.turns % 3 === 0 && tool !== "anesthetic") {
+        p.sleep = Math.max(0, p.sleep - 2);
+        warn("The patient is resisting the anesthetic.");
+      }
+      break;
+
+    case "hemorrhage":
+      if (p.turns % 4 === 0) {
+        p.blood = Math.max(0, p.blood - 12);
+        warn("Unexpected internal blood loss!");
+      }
+      break;
+
+    case "contamination":
+      if (tool === "scalpel") {
+        p.dirt = Math.min(3, p.dirt + 1);
+        warn("The incision has contaminated the operation site.");
+      }
+      break;
+
+    case "cardiac":
+      if (
+        p.turns % 5 === 0 &&
+        tool !== "defibrillator" &&
+        !p.heartStopped
+      ) {
+        p.heartStopped = true;
+        p.heartTurns = 0;
+        warn("The patient's heart has stopped!");
+      }
+      break;
+
+    case "reopen":
+      if (
+        p.turns % 5 === 0 &&
+        p.incisions > 0
+      ) {
+        p.bleeding = Math.min(6, p.bleeding + 1);
+        warn("A damaged blood vessel has reopened.");
+      }
+      break;
+
+    case "rebound":
+      if (
+        tool === "antibiotics" &&
+        p.turns % 2 === 0
+      ) {
+        p.temp += 0.5;
+        warn("The infection is resisting treatment.");
+      }
+      break;
+
+    case "shock":
+      if (p.turns % 4 === 0) {
+        p.visibility = Math.max(0, p.visibility - 20);
+        p.blood = Math.max(0, p.blood - 8);
+        warn("The patient is experiencing sudden shock.");
+      }
+      break;
+  }
+}
 function applyTool(p, tool) {
   if (!canUse(p, tool)) return;
 
@@ -2249,7 +2740,13 @@ function diagnosisText(p) {
   if (!p.diagnosed && !p.finished) {
     return "You haven't diagnosed the patient yet.";
   }
+const customDiagnosis = CUSTOM_DIAGNOSES.find(
+  d => d.name === p.diagnosis
+);
 
+if (customDiagnosis?.description) {
+  return customDiagnosis.description;
+}
   const descriptions = {
     "Mandarin’s Curse (Server Exclusive)":
   "Patient is suffering from a mysterious citrus curse causing internal bleeding, fever and bone damage. Only the Mandarin can neutralize the curse.",
@@ -2692,7 +3189,24 @@ font-family="GROBOLD"
   y += 35;
 }
   y += 5;
+if (p.maxTurns && !p.finished) {
+  const remaining = Math.max(
+    0,
+    p.maxTurns - p.turns
+  );
 
+  paragraph(
+    `Turns Remaining: ${remaining}/${p.maxTurns}`,
+    remaining <= 3
+      ? COLORS.red
+      : remaining <= 7
+        ? COLORS.yellow
+        : COLORS.green,
+    24
+  );
+
+  y += 5;
+}
   drawText(
     `Surgeon Skill: ${CONFIG.surgeonSkill} | Turns: ${p.turns} | Skill Fails: ${p.skillFails}`,
     28,
@@ -3374,8 +3888,36 @@ if (
     ? null
     : interaction.options.getUser("user");
 
-  const selectedMalady =
-    interaction.options.getString("malady");
+const selectedCustom =
+  interaction.commandName === "surgery"
+    ? interaction.options.getString("customs")
+    : null;
+
+const selectedNormal =
+  interaction.options.getString("malady");
+
+if (selectedCustom && selectedNormal) {
+  return interaction.reply({
+    content: "Please select either a normal malady or a custom malady, not both.",
+    ephemeral: true
+  });
+}
+
+if (
+  selectedCustom &&
+  selectedCustom !== "random_custom" &&
+  !findDiagnosis(selectedCustom)?.custom
+) {
+  return interaction.reply({
+    content: "Invalid custom malady.",
+    ephemeral: true
+  });
+}
+
+const selectedMalady =
+  selectedCustom === "random_custom"
+    ? pick(CUSTOM_DIAGNOSES).name
+    : selectedCustom || selectedNormal;
 
   if (!guildId) {
     return interaction.reply({
@@ -3821,40 +4363,54 @@ cleanupTimer.unref();
 // ==========================================
 
 async function autocomplete(interaction) {
-  let focused = normalize(
-    interaction.options.getFocused()
-  );
+  const focused = interaction.options.getFocused(true);
+  const input = normalize(focused.value);
 
-  if (focused === "heartbroken") {
-    focused = "brokenheart";
+  let pool = DIAGNOSES;
+
+  if (focused.name === "customs") {
+    pool = CUSTOM_DIAGNOSES;
+  } else {
+    pool = DIAGNOSES.filter(d => !d.custom);
   }
 
-  const choices = DIAGNOSES
-    .filter(d => normalize(d.name).includes(focused))
-    .sort((a, b) => {
-      if (Boolean(a.custom) !== Boolean(b.custom)) {
-        return Number(Boolean(b.custom)) -
-          Number(Boolean(a.custom));
-      }
+  const choices = pool
+    .filter(d => {
+      const difficulty = {
+        1: "easy",
+        2: "normal",
+        3: "hard",
+        4: "challenging"
+      }[d.difficulty] || "normal";
 
-      if (a.custom && b.custom) {
-        return a.difficulty - b.difficulty;
-      }
-
-      if (Boolean(a.challenging) !== Boolean(b.challenging)) {
-        return Number(Boolean(b.challenging)) -
-          Number(Boolean(a.challenging));
-      }
-
-      return a.name.localeCompare(b.name);
+      return normalize(d.name).includes(input) ||
+        normalize(difficulty).includes(input);
     })
-    .slice(0, 25)
+    .sort((a, b) =>
+      (a.difficulty || 2) - (b.difficulty || 2) ||
+      a.name.localeCompare(b.name)
+    )
+    .slice(0, focused.name === "customs" ? 24 : 25)
     .map(d => ({
-      name: d.name,
+      name: d.custom
+        ? `${d.name} - ${
+          ["", "Easy", "Normal", "Hard", "Challenging"][d.difficulty]
+        }`
+        : d.name,
       value: d.name
     }));
 
-  await interaction.respond(choices);
+  if (
+    focused.name === "customs" &&
+    (!input || "random".includes(input))
+  ) {
+    choices.unshift({
+      name: "Random Custom Malady",
+      value: "random_custom"
+    });
+  }
+
+  await interaction.respond(choices.slice(0, 25));
 }
 
 module.exports = {
