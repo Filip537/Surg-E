@@ -117,28 +117,35 @@ const commands = [
         .setRequired(false)
     ),
     new SlashCommandBuilder()
-    .setName("surgery")
-    .setDescription("Practice Growtopia surgery")
-    .addUserOption(option =>
-      option
-        .setName("user")
-        .setDescription("Select a member to treat")
-        .setRequired(false)
-    )
-    .addStringOption(option =>
-      option
-        .setName("malady")
-        .setDescription("Select a diagnosis to practice")
-        .setRequired(false)
-        .setAutocomplete(true)
-    )
-    .addStringOption(option =>
-      option
-        .setName("customs")
-        .setDescription("Select a custom malady or random custom surgery")
-        .setRequired(false)
-        .setAutocomplete(true)
-    ),
+  .setName("surgery")
+  .setDescription("Practice Growtopia surgery")
+  .addUserOption(option =>
+    option
+      .setName("user")
+      .setDescription("Select a member to treat")
+      .setRequired(false)
+  )
+  .addStringOption(option =>
+    option
+      .setName("malady")
+      .setDescription("Select a diagnosis to practice")
+      .setRequired(false)
+      .setAutocomplete(true)
+  )
+  .addStringOption(option =>
+    option
+      .setName("customs")
+      .setDescription("Select a custom malady or random custom surgery")
+      .setRequired(false)
+      .setAutocomplete(true)
+  )
+  .addChannelOption(option =>
+    option
+      .setName("channel")
+      .setDescription("Send a single-use surgery panel (Administrator only)")
+      .addChannelTypes(0, 5)
+      .setRequired(false)
+  ),
 new SlashCommandBuilder()
   .setName("certificate")
   .setDescription("Display an earned medical license certificate")
