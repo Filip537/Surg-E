@@ -17,7 +17,7 @@ const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
 const task = require("./feature/task.js");
 const crime = require("./feature/crime.js");
-
+const renderworld = require("./feature/renderworld.js");
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -309,6 +309,9 @@ client.on(Events.InteractionCreate, async interaction => {
         return await surgery.execute(interaction);
       }
 
+        case "renderworld":
+  return await renderworld.execute(interaction);
+        
       case "malady":
         return await surgery.scan(interaction);
 
