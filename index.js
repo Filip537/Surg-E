@@ -142,7 +142,7 @@ value:
         {
           name: "Multi-Server Support",
           value: "Enjoy GrowBuddy across different Discord communities."
-        }
+        },
         {
   name: "Multi-Server Support",
   value: "Enjoy GrowBuddy across different Discord communities."
