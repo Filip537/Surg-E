@@ -56,6 +56,17 @@ const commands = [
     ),
 
   new SlashCommandBuilder()
+  .setName("renderworld")
+  .setDescription("View a rendered Growtopia world")
+  .addStringOption(option =>
+    option
+      .setName("world")
+      .setDescription("Enter the Growtopia world name")
+      .setRequired(true)
+      .setMaxLength(24)
+  )
+  .setDMPermission(false),
+  new SlashCommandBuilder()
     .setName("crime")
     .setDescription("Fight Growtopia criminals using superpowers")
     .setDMPermission(false)
