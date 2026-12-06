@@ -18,6 +18,7 @@ const surgguide = require("./feature/surgguide.js");
 const task = require("./feature/task.js");
 const crime = require("./feature/crime.js");
 const renderworld = require("./feature/renderworld.js");
+const status = require("./feature/status.js");
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
