@@ -115,11 +115,19 @@ function formatResult(value) {
 function getRates(item, mode) {
   const rates = item[mode];
 
-  if (!rates || typeof rates !== "object") {
-    return null;
+  if (rates && typeof rates === "object") {
+    return rates;
   }
 
-  return rates;
+  return {
+    blocks: null,
+    seeds: null,
+    gems: null,
+    essence: null,
+    xp: null,
+    harvesterBonus: null,
+    dreamcatcherBonus: null
+  };
 }
 
 function calculateBreak(item, amount) {
