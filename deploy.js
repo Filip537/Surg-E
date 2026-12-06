@@ -4,7 +4,7 @@ const {
   REST,
   Routes,
   SlashCommandBuilder,
-PermissionFlagsBits
+  PermissionFlagsBits
 } = require("discord.js");
 
 const maladies = [
@@ -22,67 +22,105 @@ const maladies = [
 ];
 
 const commands = [
+
   new SlashCommandBuilder()
-  .setName("crime")
-  .setDescription("Fight Growtopia criminals using superpowers")
-  .addStringOption(option =>
-    option
-      .setName("criminal")
-      .setDescription("Select a criminal to fight")
-      .setRequired(false)
-      .setAutocomplete(true)
-  ),
-    new SlashCommandBuilder()
-    .setName("balance")
-    .setDescription("View your economy balance")
+    .setName("surgery")
+    .setDescription("Practice Growtopia surgery")
+    .setDMPermission(false)
     .addUserOption(option =>
       option
         .setName("user")
-        .setDescription("View another member's balance")
+        .setDescription("Select a member to treat")
+        .setRequired(false)
+    )
+    .addStringOption(option =>
+      option
+        .setName("malady")
+        .setDescription("Select an original Growtopia malady")
+        .setRequired(false)
+        .setAutocomplete(true)
+    )
+    .addStringOption(option =>
+      option
+        .setName("customs")
+        .setDescription("Select a custom malady")
+        .setRequired(false)
+        .setAutocomplete(true)
+    )
+    .addChannelOption(option =>
+      option
+        .setName("channel")
+        .setDescription("Send a surgery challenge panel (Administrator only)")
+        .addChannelTypes(0, 5)
         .setRequired(false)
     ),
 
   new SlashCommandBuilder()
-    .setName("inventory")
-    .setDescription("View your items, equipment and consumables"),
-
-  new SlashCommandBuilder()
-    .setName("shop")
-    .setDescription("Access the Gem Store, Caduceus Exchange and Marketplace"),
-
-  new SlashCommandBuilder()
-    .setName("trade")
-    .setDescription("Trade items and World Locks with another member")
-    .addUserOption(option =>
+    .setName("crime")
+    .setDescription("Fight Growtopia criminals using superpowers")
+    .setDMPermission(false)
+    .addStringOption(option =>
       option
-        .setName("user")
-        .setDescription("Select a member to trade with")
-        .setRequired(true)
+        .setName("criminal")
+        .setDescription("Select a criminal to fight")
+        .setRequired(false)
+        .setAutocomplete(true)
     ),
 
   new SlashCommandBuilder()
-    .setName("pay")
-    .setDescription("Transfer World Locks to another member")
-    .addUserOption(option =>
+    .setName("train-e")
+    .setDescription("Practice surgery with step-by-step guidance")
+    .setDMPermission(false)
+    .addStringOption(option =>
       option
-        .setName("user")
-        .setDescription("Select the recipient")
-        .setRequired(true)
+        .setName("malady")
+        .setDescription("Select an original Growtopia malady")
+        .setRequired(false)
+        .setAutocomplete(true)
     )
-    .addIntegerOption(option =>
+    .addStringOption(option =>
       option
-        .setName("amount")
-        .setDescription("Amount of World Locks to transfer")
-        .setMinValue(1)
+        .setName("customs")
+        .setDescription("Select a custom malady")
+        .setRequired(false)
+        .setAutocomplete(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("surgguide")
+    .setDescription("View a step-by-step Growtopia surgery guide")
+    .setDMPermission(false)
+    .addStringOption(option =>
+      option
+        .setName("malady")
+        .setDescription("Select the malady you want to treat")
+        .setRequired(true)
+        .addChoices(
+          ...maladies.map(malady => ({
+            name: malady,
+            value: malady
+          }))
+        )
+    ),
+
+  new SlashCommandBuilder()
+    .setName("malady")
+    .setDescription("Scan a member for active maladies")
+    .setDMPermission(false)
+    .addUserOption(option =>
+      option
+        .setName("user")
+        .setDescription("Select a member to scan")
         .setRequired(true)
     ),
 
   new SlashCommandBuilder()
-    .setName("economy")
-    .setDescription("Manage a member's economy account")
+    .setName("setmalady")
+    .setDescription("Assign a malady to a server member")
     .setDefaultMemberPermissions(
       PermissionFlagsBits.Administrator
     )
+    .setDMPermission(false)
     .addUserOption(option =>
       option
         .setName("user")
@@ -91,224 +129,47 @@ const commands = [
     )
     .addStringOption(option =>
       option
-        .setName("action")
-        .setDescription("Select an economy action")
+        .setName("malady")
+        .setDescription("Select the malady")
         .setRequired(true)
         .addChoices(
-          { name: "View Account", value: "view" },
-          { name: "Add", value: "add" },
-          { name: "Remove", value: "remove" },
-          { name: "Set", value: "set" }
+          {
+            name: "Grumbleteeth",
+            value: "Grumbleteeth"
+          },
+          {
+            name: "Torn Punching Muscle",
+            value: "Torn Punching Muscle"
+          },
+          {
+            name: "Broken Heart",
+            value: "Broken Heart"
+          }
         )
-    )
-    .addStringOption(option =>
-      option
-        .setName("currency")
-        .setDescription("Select a currency")
-        .setRequired(false)
-        .addChoices(
-          { name: "World Locks", value: "wls" },
-          { name: "Gems", value: "gems" },
-          { name: "Caduceus", value: "caduceus" }
-        )
-    )
-    .addStringOption(option =>
-      option
-        .setName("item")
-        .setDescription("Select an inventory item")
-        .setAutocomplete(true)
-        .setRequired(false)
-    )
-    .addIntegerOption(option =>
-      option
-        .setName("amount")
-        .setDescription("Amount to add, remove or set")
-        .setMinValue(0)
-        .setRequired(false)
     ),
-    new SlashCommandBuilder()
-  .setName("surgery")
-  .setDescription("Practice Growtopia surgery")
-  .addUserOption(option =>
-    option
-      .setName("user")
-      .setDescription("Select a member to treat")
-      .setRequired(false)
-  )
-  .addStringOption(option =>
-    option
-      .setName("malady")
-      .setDescription("Select a diagnosis to practice")
-      .setRequired(false)
-      .setAutocomplete(true)
-  )
-  .addStringOption(option =>
-    option
-      .setName("customs")
-      .setDescription("Select a custom malady or random custom surgery")
-      .setRequired(false)
-      .setAutocomplete(true)
-  )
-  .addChannelOption(option =>
-    option
-      .setName("channel")
-      .setDescription("Send a single-use surgery panel (Administrator only)")
-      .addChannelTypes(0, 5)
-      .setRequired(false)
-  ),
-new SlashCommandBuilder()
-  .setName("certificate")
-  .setDescription("Display an earned medical license certificate")
-  .addUserOption(option =>
-    option
-      .setName("user")
-      .setDescription("Select a surgeon")
-      .setRequired(false)
-  ),
-
-new SlashCommandBuilder()
-  .setName("examhistory")
-  .setDescription("View previous medical examination results")
-  .addUserOption(option =>
-    option
-      .setName("user")
-      .setDescription("Select a surgeon")
-      .setRequired(false)
-  ),
-new SlashCommandBuilder()
-  .setName("cure")
-  .setDescription("Instantly cure a member's active malady")
-  .setDefaultMemberPermissions(8n)
-  .setDMPermission(false)
-  .addUserOption(option =>
-    option
-      .setName("user")
-      .setDescription("Select the member you want to cure")
-      .setRequired(true)
-  ),
-
-new SlashCommandBuilder()
-  .setName("train-e")
-  .setDescription("Practice surgery with step-by-step guidance")
-  .setDMPermission(false)
-  .addStringOption(option =>
-    option
-      .setName("malady")
-      .setDescription("Select an original Growtopia malady")
-      .setRequired(false)
-      .setAutocomplete(true)
-  )
-  .addStringOption(option =>
-    option
-      .setName("customs")
-      .setDescription("Select a custom malady")
-      .setRequired(false)
-      .setAutocomplete(true)
-  ),
-new SlashCommandBuilder()
-  .setName("displaymaladies")
-  .setDescription("Display all members with active maladies")
-  .setDMPermission(false),
-
-new SlashCommandBuilder()
-  .setName("surgguide")
-  .setDescription("View a step-by-step Growtopia surgery guide")
-  .addStringOption(option =>
-    option
-      .setName("malady")
-      .setDescription("Select the malady you want to treat")
-      .setRequired(true)
-      .addChoices(
-        {
-          name: "Torn Punching Muscle",
-          value: "Torn Punching Muscle"
-        },
-        {
-          name: "Gem Cuts",
-          value: "Gem Cuts"
-        },
-        {
-          name: "Broken Heart",
-          value: "Broken Heart"
-        },
-        {
-          name: "Grumbleteeth",
-          value: "Grumbleteeth"
-        },
-        {
-          name: "Chicken Feet",
-          value: "Chicken Feet"
-        },
-        {
-          name: "Chaos Infection",
-          value: "Chaos Infection"
-        },
-        {
-          name: "Lupus",
-          value: "Lupus"
-        },
-        {
-          name: "Brainworms",
-          value: "Brainworms"
-        },
-        {
-          name: "Moldy Guts",
-          value: "Moldy Guts"
-        },
-        {
-          name: "Ecto-Bones",
-          value: "Ecto-Bones"
-        },
-        {
-          name: "Fatty-Liver",
-          value: "Fatty-Liver"
-        }
-      )
-  ),
 
   new SlashCommandBuilder()
-  .setName("help")
-  .setDescription("View all Surg-E commands and features"),
-
-  new SlashCommandBuilder()
-  .setName("setmalady")
-  .setDescription("Infect a member with a malady")
-  .setDMPermission(false)
-  .addUserOption(option =>
-    option
-      .setName("user")
-      .setDescription("Select a member to infect")
-      .setRequired(true)
-  )
-  .addStringOption(option =>
-    option
-      .setName("malady")
-      .setDescription("Select the malady")
-      .setRequired(true)
-.addChoices(
-  {
-    name: "Grumbleteeth",
-    value: "Grumbleteeth"
-  },
-  {
-    name: "Torn Punching Muscle",
-    value: "Torn Punching Muscle"
-  },
-  {
-    name: "Broken Heart",
-    value: "Broken Heart"
-  }
-)
-  ),
-  new SlashCommandBuilder()
-    .setName("malady")
-    .setDescription("Scan a member for maladies")
+    .setName("cure")
+    .setDescription("Instantly cure a member's active malady")
+    .setDefaultMemberPermissions(
+      PermissionFlagsBits.Administrator
+    )
+    .setDMPermission(false)
     .addUserOption(option =>
       option
         .setName("user")
-        .setDescription("Select a member to scan")
+        .setDescription("Select the member you want to cure")
         .setRequired(true)
-    )
+    ),
+
+  new SlashCommandBuilder()
+    .setName("displaymaladies")
+    .setDescription("Display all members with active maladies")
+    .setDMPermission(false),
+
+  new SlashCommandBuilder()
+    .setName("help")
+    .setDescription("View all GrowBuddy commands and features")
 
 ].map(command => command.toJSON());
 
@@ -324,11 +185,13 @@ async function deploy() {
       version: "10"
     }).setToken(TOKEN);
 
-    console.log("Registering global commands...");
+    console.log("Registering GrowBuddy global commands...");
 
     const data = await rest.put(
       Routes.applicationCommands(CLIENT_ID),
-      { body: commands }
+      {
+        body: commands
+      }
     );
 
     console.log(
@@ -341,13 +204,15 @@ async function deploy() {
           CLIENT_ID,
           GUILD_ID
         ),
-        { body: [] }
+        {
+          body: []
+        }
       );
 
       console.log("Removed old server-specific commands.");
     }
 
-    console.log("Surg-E deployment completed.");
+    console.log("GrowBuddy deployment completed.");
 
   } catch (error) {
     console.error("Deployment failed:", error);
