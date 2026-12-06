@@ -98,7 +98,10 @@ function buildHelpPage(page, userId) {
         },
         {
           name: "General Commands",
-          value: "**/help** — Display this menu."
+value:
+  "**/renderworld** — View a rendered Growtopia world.\n" +
+  "**/status** — View live Growtopia server statistics.\n" +
+  "**/help** — Display this menu."
         }
       );
   }
@@ -140,6 +143,18 @@ function buildHelpPage(page, userId) {
           name: "Multi-Server Support",
           value: "Enjoy GrowBuddy across different Discord communities."
         }
+        {
+  name: "Multi-Server Support",
+  value: "Enjoy GrowBuddy across different Discord communities."
+},
+{
+  name: "World Renderer",
+  value: "View rendered Growtopia worlds directly in Discord."
+},
+{
+  name: "Live Server Statistics",
+  value: "Track online players, server status, World of the Day, Growtopia time and 24-hour player activity."
+}
       );
   }
 
@@ -178,9 +193,10 @@ function buildHelpPage(page, userId) {
   };
 }
 client.once(Events.ClientReady, readyClient => {
-  surgery.start();
-  crime.start();
-  task.start(client);
+surgery.start();
+crime.start();
+task.start(client);
+status.start();
 
   console.log(`${readyClient.user.tag} is online.`);
   console.log("GrowBuddy is ready.");
@@ -312,7 +328,9 @@ client.on(Events.InteractionCreate, async interaction => {
 
         case "renderworld":
   return await renderworld.execute(interaction);
-        
+
+        case "status":
+  return await status.execute(interaction);
       case "malady":
         return await surgery.scan(interaction);
 
