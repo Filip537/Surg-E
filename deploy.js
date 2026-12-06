@@ -22,6 +22,16 @@ const maladies = [
 ];
 
 const commands = [
+  new SlashCommandBuilder()
+  .setName("crime")
+  .setDescription("Fight Growtopia criminals using superpowers")
+  .addStringOption(option =>
+    option
+      .setName("criminal")
+      .setDescription("Select a criminal to fight")
+      .setRequired(false)
+      .setAutocomplete(true)
+  ),
     new SlashCommandBuilder()
     .setName("balance")
     .setDescription("View your economy balance")
