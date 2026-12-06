@@ -59,6 +59,46 @@ new SlashCommandBuilder()
     ),
 
   new SlashCommandBuilder()
+  .setName("break")
+  .setDescription("Calculate rewards from breaking Growtopia blocks.")
+  .setDMPermission(false)
+  .addIntegerOption(option =>
+    option
+      .setName("amount")
+      .setDescription("Number of blocks to break")
+      .setRequired(true)
+      .setMinValue(1)
+      .setMaxValue(1000000)
+  )
+  .addStringOption(option =>
+    option
+      .setName("itemname")
+      .setDescription("Select a Growtopia item")
+      .setRequired(true)
+      .setAutocomplete(true)
+  ),
+
+new SlashCommandBuilder()
+  .setName("harvest")
+  .setDescription("Calculate rewards from harvesting Growtopia trees.")
+  .setDMPermission(false)
+  .addIntegerOption(option =>
+    option
+      .setName("amount")
+      .setDescription("Number of trees to harvest")
+      .setRequired(true)
+      .setMinValue(1)
+      .setMaxValue(1000000)
+  )
+  .addStringOption(option =>
+    option
+      .setName("itemname")
+      .setDescription("Select a Growtopia item")
+      .setRequired(true)
+      .setAutocomplete(true)
+  ),
+
+  new SlashCommandBuilder()
   .setName("renderworld")
   .setDescription("View a rendered Growtopia world")
   .addStringOption(option =>
