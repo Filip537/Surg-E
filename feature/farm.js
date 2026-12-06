@@ -476,19 +476,18 @@ async function autocomplete(interaction) {
 
     const mode = interaction.commandName;
 
-    const available = items.filter(item => {
+        const available = items.filter(item => {
+      if (!item.name || !item.name.trim()) return false;
+      if (item.id === 0) return false;
+      if (item.actionType === 19) return false;
+      if (/\bseed$/i.test(item.name)) return false;
+
       if (mode === "break") {
-        return (
-          item.breakable !== false &&
-          item.break
-        );
+        return item.breakable !== false;
       }
 
       if (mode === "harvest") {
-        return (
-          item.harvestable !== false &&
-          item.harvest
-        );
+        return item.harvestable !== false;
       }
 
       return false;
