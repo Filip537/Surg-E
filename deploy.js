@@ -22,7 +22,10 @@ const maladies = [
 ];
 
 const commands = [
-
+new SlashCommandBuilder()
+  .setName("status")
+  .setDescription("View live Growtopia server statistics")
+  .setDMPermission(false),
   new SlashCommandBuilder()
     .setName("surgery")
     .setDescription("Practice Growtopia surgery")
