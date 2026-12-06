@@ -483,66 +483,87 @@ async function autocomplete(interaction) {
     );
 
     const mode = interaction.commandName;
+    const results = [];
+    const seen = new Set();
 
-        const available = items.filter(item => {
-      if (!item.name || !item.name.trim()) return false;
-      if (item.id === 0) return false;
-      if (item.actionType === 19) return false;
-      if (/\bseed$/i.test(item.name)) return false;
+    for (const item of items) {
+      if (!item.name || !item.name.trim()) continue;
+      if (item.name.length > 100) continue;
+      if (item.id === 0) continue;
+      if (/\bseed$/i.test(item.name)) continue;
 
-      if (mode === "break") {
-        return item.breakable !== false;
+      const name = normalize(item.name);
+
+      if (seen.has(name)) continue;
+
+      let score = 0;
+
+      if (!focused) {
+        score = 1;
+      } else if (name === focused) {
+        score = 100;
+      } else if (name.startsWith(focused)) {
+        score = 80;
+      } else if (name.includes(focused)) {
+        score = 60;
+      } else if (
+        Array.isArray(item.aliases) &&
+        item.aliases.some(alias =>
+          normalize(alias).includes(focused)
+        )
+      ) {
+        score = 40;
       }
 
-      if (mode === "harvest") {
-        return item.harvestable !== false;
+      if (!score) continue;
+
+      if (
+        mode === "harvest" &&
+        item.harvestable === false
+      ) {
+        continue;
       }
 
-      return false;
-    });
+      if (
+        mode === "break" &&
+        item.breakable === false
+      ) {
+        continue;
+      }
 
-    const results = available
-      .map(item => {
-        const name = normalize(item.name);
+      seen.add(name);
 
-        let score = 0;
-
-        if (!focused) {
-          score = 1;
-        } else if (name === focused) {
-          score = 100;
-        } else if (name.startsWith(focused)) {
-          score = 80;
-        } else if (name.includes(focused)) {
-          score = 60;
-        } else if (
-          Array.isArray(item.aliases) &&
-          item.aliases.some(alias =>
-            normalize(alias).includes(focused)
-          )
-        ) {
-          score = 40;
-        }
-
-        return { item, score };
-      })
-      .filter(entry => entry.score > 0)
-      .sort((a, b) =>
-        b.score - a.score ||
-        a.item.name.localeCompare(b.item.name)
-      )
-      .filter(({ item }) => item.name.length <= 100)
-      .slice(0, 25)
-      .map(({ item }) => ({
+      results.push({
         name: item.name,
-        value: item.name
+        value: item.name,
+        score
+      });
+    }
+
+    results.sort((a, b) =>
+      b.score - a.score ||
+      a.name.localeCompare(b.name)
+    );
+
+    const choices = results
+      .slice(0, 25)
+      .map(({ name, value }) => ({
+        name,
+        value
       }));
 
-    await interaction.respond(results);
-  } catch (error) {
-    console.error("[FARM AUTOCOMPLETE]", error.message);
+    console.log(
+      `[FARM AUTOCOMPLETE] ${mode} | Search: "${focused}" | Database: ${items.length} | Results: ${choices.length}`
+    );
 
-    await interaction.respond([]).catch(() => {});
+    await interaction.respond(choices);
+
+  } catch (error) {
+    console.error("[FARM AUTOCOMPLETE]", error);
+
+    if (!interaction.responded) {
+      await interaction.respond([]).catch(() => {});
+    }
   }
 }
 
