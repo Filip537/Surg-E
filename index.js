@@ -6,32 +6,34 @@ const {
   Events,
   ActivityType,
   Partials,
-  EmbedBuilder
+  EmbedBuilder,
+  PermissionFlagsBits
 } = require("discord.js");
 
 const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
-const examination = require("./feature/examination.js");
 const task = require("./feature/task.js");
-const economy = require("./feature/economy.js");
 const crime = require("./feature/crime.js");
 
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMessages
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent
   ],
-  partials: [Partials.Message]
+  partials: [
+    Partials.Message,
+    Partials.Channel
+  ]
 });
 
 client.once(Events.ClientReady, readyClient => {
-  examination.start();
   surgery.start();
-  task.start(client);
-  economy.start(client);
   crime.start();
+  task.start(client);
 
   console.log(`${readyClient.user.tag} is online.`);
+  console.log("GrowBuddy is ready.");
 
   readyClient.user.setActivity(
     "Growtopia Buddy - Use /help for commands",
@@ -43,74 +45,6 @@ client.once(Events.ClientReady, readyClient => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
-    if (
-      (
-        (
-          interaction.isChatInputCommand() ||
-          interaction.isAutocomplete()
-        ) &&
-        [
-          "balance",
-          "inventory",
-          "shop",
-          "trade",
-          "pay",
-          "economy"
-        ].includes(interaction.commandName)
-      ) ||
-      (
-        (
-          interaction.isButton() ||
-          interaction.isStringSelectMenu() ||
-          interaction.isModalSubmit()
-        ) &&
-        interaction.customId?.startsWith("eco:")
-      )
-    ) {
-      return await economy.handleInteraction(interaction);
-    }
-
-    const SURGERY_CHANNEL = "1578281741343522826";
-
-    const isAdmin =
-      interaction.memberPermissions?.has("Administrator") ?? false;
-
-    const isPublicCommand =
-      interaction.isChatInputCommand() &&
-      interaction.commandName === "displaymaladies";
-
-    const isSurgeryButton =
-      interaction.isButton() &&
-      (
-        interaction.customId.startsWith("surg:") ||
-        interaction.customId.startsWith("exam:") ||
-        interaction.customId.startsWith("task:") ||
-        interaction.customId.startsWith("crime:")
-      );
-
-    if (
-      interaction.channelId !== SURGERY_CHANNEL &&
-      !isAdmin &&
-      !isPublicCommand &&
-      !isSurgeryButton
-    ) {
-      if (interaction.isAutocomplete()) {
-        return await interaction.respond([]);
-      }
-
-      if (
-        interaction.isChatInputCommand() ||
-        interaction.isButton()
-      ) {
-        return await interaction.reply({
-          content: `Please use Surg-E commands in <#${SURGERY_CHANNEL}>.`,
-          ephemeral: true
-        });
-      }
-
-      return;
-    }
-
     if (interaction.isAutocomplete()) {
       if (interaction.commandName === "crime") {
         return await crime.autocomplete(interaction);
@@ -126,238 +60,312 @@ client.on(Events.InteractionCreate, async interaction => {
       return await interaction.respond([]);
     }
 
-    if (interaction.isChatInputCommand()) {
-      switch (interaction.commandName) {
+    if (
+      interaction.isButton() ||
+      interaction.isStringSelectMenu() ||
+      interaction.isChannelSelectMenu()
+    ) {
+      if (interaction.customId.startsWith("task:")) {
+        return await task.handleButton(interaction);
+      }
 
-        case "crime":
-          return await crime.execute(interaction);
+      if (
+        interaction.isButton() &&
+        interaction.customId.startsWith("crime:")
+      ) {
+        return await crime.handleButton(interaction);
+      }
 
-        case "train-e":
-        case "surgery":
-          return await surgery.execute(interaction);
-
-        case "malady":
-          return await surgery.scan(interaction);
-
-        case "surgguide":
-          return await surgguide.execute(interaction);
-
-        case "setmalady":
-          return await surgery.setMalady(interaction);
-
-        case "cure":
-          return await surgery.adminCure(interaction);
-
-        case "displaymaladies":
-          return await surgery.displayMaladies(interaction);
-
-        case "examination":
-          return await examination.execute(interaction);
-
-        case "surgeon":
-          return await examination.surgeon(interaction);
-
-        case "certificate":
-          return await examination.certificate(interaction);
-
-        case "examhistory":
-          return await examination.history(interaction);
-
-        case "surgleaderboard":
-          return await examination.leaderboard(interaction);
-
-        case "help": {
-          const embed = new EmbedBuilder()
-            .setColor("#57F287")
-            .setTitle("Surg-E | Command Guide")
-            .setDescription(
-              "Welcome to Surg-E, your Growtopia practice bot! Practice surgery, fight criminals, complete daily challenges and explore the economy."
-            )
-            .setThumbnail(
-              client.user.displayAvatarURL({ size: 256 })
-            )
-            .addFields(
-              {
-                name: "/surgery",
-                value: "Practice Growtopia surgery using interactive surgical tools and treat different medical conditions. Administrators can use the optional channel parameter to post single-use surgery challenges.",
-                inline: false
-              },
-              {
-                name: "/crime",
-                value: "Fight Growtopia criminals using 26 different superpowers. Select five superpower cards and defeat one of 18 villains.",
-                inline: false
-              },
-              {
-                name: "/malady",
-                value: "Scan a user to check their current maladies.",
-                inline: false
-              },
-              {
-                name: "/train-e",
-                value: "Practice surgery with interactive step-by-step guidance.",
-                inline: false
-              },
-              {
-                name: "/surgguide",
-                value: "View step-by-step treatment guides for all Growtopia maladies.",
-                inline: false
-              },
-              {
-                name: "/displaymaladies",
-                value: "Display all currently infected members and their maladies.",
-                inline: false
-              },
-              {
-                name: "/examination",
-                value: "Check examination requirements, take medical examinations and earn surgical licenses.",
-                inline: false
-              },
-              {
-                name: "/surgeon",
-                value: "View surgery statistics, success rate, streaks and medical rank.",
-                inline: false
-              },
-              {
-                name: "/certificate",
-                value: "Display your earned medical license certificate.",
-                inline: false
-              },
-              {
-                name: "/examhistory",
-                value: "View your previous medical examination results.",
-                inline: false
-              },
-              {
-                name: "/surgleaderboard",
-                value: "View the highest-ranked surgeons in the server.",
-                inline: false
-              },
-              {
-                name: "Daily Surgery Tasks",
-                value: "Complete three daily surgery challenges, including exclusive diagnoses, in <#1578591201756708874>. New tasks are generated every 24 hours.",
-                inline: false
-              },
-              {
-                name: "/balance",
-                value: "View your World Locks, Gems and Caduceus balance.",
-                inline: false
-              },
-              {
-                name: "/inventory",
-                value: "View your items, equipment and consumables.",
-                inline: false
-              },
-              {
-                name: "/shop",
-                value: "Purchase items, exchange Caduceus and access the player marketplace.",
-                inline: false
-              },
-              {
-                name: "/trade",
-                value: "Securely trade items and World Locks with other members.",
-                inline: false
-              },
-              {
-                name: "/pay",
-                value: "Transfer World Locks to another member.",
-                inline: false
-              },
-              {
-                name: "/help",
-                value: "Display all available commands and their features.",
-                inline: false
-              }
-            )
-            .setFooter({
-              text: "Surg-E • Growtopia Simulator",
-              iconURL: client.user.displayAvatarURL()
-            });
-
-          return await interaction.reply({
-            embeds: [embed]
-          });
-        }
+      if (
+        interaction.isButton() &&
+        interaction.customId.startsWith("surg:")
+      ) {
+        return await surgery.handleButton(interaction);
       }
     }
 
-    if (
-      interaction.isButton() &&
-      interaction.customId.startsWith("crime:")
-    ) {
-      return await crime.handleButton(interaction);
+    if (!interaction.isChatInputCommand()) {
+      return;
     }
 
-    if (
-      interaction.isButton() &&
-      interaction.customId.startsWith("surg:")
-    ) {
-      return await surgery.handleButton(interaction);
+    if (!interaction.guildId) {
+      return await interaction.reply({
+        content: "Please use this command in a Discord server.",
+        ephemeral: true
+      });
     }
 
-    if (
-      interaction.isButton() &&
-      interaction.customId.startsWith("exam:")
-    ) {
-      return await examination.handleButton(interaction);
-    }
+    const isAdmin =
+      interaction.memberPermissions?.has(
+        PermissionFlagsBits.Administrator
+      ) ?? false;
 
-    if (
-      interaction.isButton() &&
-      interaction.customId.startsWith("task:")
-    ) {
-      return await task.handleButton(interaction);
+    switch (interaction.commandName) {
+      case "crime":
+        return await crime.execute(interaction);
+
+      case "train-e":
+      case "surgery": {
+        if (
+          task.hasActiveEventSurgery(
+            interaction.guildId,
+            interaction.user.id
+          )
+        ) {
+          return await interaction.reply({
+            content:
+              "Complete your active event surgery first.",
+            ephemeral: true
+          });
+        }
+
+        if (
+          interaction.commandName === "surgery" &&
+          interaction.options.getChannel("channel") &&
+          !isAdmin
+        ) {
+          return await interaction.reply({
+            content:
+              "Only administrators can post public surgery challenges.",
+            ephemeral: true
+          });
+        }
+
+        return await surgery.execute(interaction);
+      }
+
+      case "malady":
+        return await surgery.scan(interaction);
+
+      case "surgguide":
+        return await surgguide.execute(interaction);
+
+      case "setmalady":
+        if (!isAdmin) {
+          return await interaction.reply({
+            content:
+              "Only administrators can use this command.",
+            ephemeral: true
+          });
+        }
+
+        return await surgery.setMalady(interaction);
+
+      case "cure":
+        if (!isAdmin) {
+          return await interaction.reply({
+            content:
+              "Only administrators can use this command.",
+            ephemeral: true
+          });
+        }
+
+        return await surgery.adminCure(interaction);
+
+      case "displaymaladies":
+        return await surgery.displayMaladies(interaction);
+
+      case "help": {
+        const embed = new EmbedBuilder()
+          .setColor("#57F287")
+          .setTitle("GrowBuddy | Command Guide")
+          .setDescription(
+            "Welcome to GrowBuddy, your free Growtopia practice companion!\n\n" +
+            "Practice surgery, fight criminals and participate in community events without spending tools or World Locks in Growtopia."
+          )
+          .setThumbnail(
+            client.user.displayAvatarURL({
+              size: 256
+            })
+          )
+          .addFields(
+            {
+              name: "Surgery Commands",
+              value:
+                "**/surgery** — Practice original and custom maladies.\n" +
+                "**/train-e** — Learn surgery with step-by-step guidance.\n" +
+                "**/surgguide** — View treatment guides.",
+              inline: false
+            },
+            {
+              name: "Crime Commands",
+              value:
+                "**/crime** — Fight Growtopia criminals using superpower cards.",
+              inline: false
+            },
+            {
+              name: "Malady Commands",
+              value:
+                "**/malady** — Scan a member for maladies.\n" +
+                "**/displaymaladies** — View infected members.",
+              inline: false
+            },
+            {
+              name: "Event Commands",
+              value:
+                "**!startevent** — Configure and host a surgery event.\n" +
+                "**!endevent** — End the active server event.\n\n" +
+                "Event hosting requires Administrator permission.",
+              inline: false
+            },
+            {
+              name: "Administrator Commands",
+              value:
+                "**/setmalady** — Assign a malady to a member.\n" +
+                "**/cure** — Cure a member's active malady.\n" +
+                "**/surgery channel:** — Post a public surgery challenge.",
+              inline: false
+            },
+            {
+              name: "About GrowBuddy",
+              value:
+                "Free practice simulations with no economy, payments or tool costs. More simulations will be introduced in future updates.",
+              inline: false
+            }
+          )
+          .setFooter({
+            text: "GrowBuddy • For entertainment purposes only",
+            iconURL:
+              client.user.displayAvatarURL()
+          })
+          .setTimestamp();
+
+        return await interaction.reply({
+          embeds: [embed]
+        });
+      }
+
+      default:
+        return await interaction.reply({
+          content:
+            "This command is no longer available. Use /help.",
+          ephemeral: true
+        });
     }
 
   } catch (error) {
-    console.error(error);
+    console.error(
+      "[INTERACTION ERROR]",
+      error
+    );
 
-    if (!interaction.isRepliable()) return;
+    if (!interaction.isRepliable()) {
+      return;
+    }
 
     const payload = {
-      content: "An error occurred. Please try again.",
+      content:
+        "An error occurred. Please try again.",
       ephemeral: true
     };
 
-    if (interaction.deferred || interaction.replied) {
-      await interaction.followUp(payload).catch(() => {});
+    if (
+      interaction.deferred ||
+      interaction.replied
+    ) {
+      await interaction.followUp(payload)
+        .catch(() => {});
     } else {
-      await interaction.reply(payload).catch(() => {});
+      await interaction.reply(payload)
+        .catch(() => {});
     }
   }
 });
 
 client.on(Events.MessageCreate, async message => {
+  if (
+    !message.guild ||
+    message.author.bot
+  ) {
+    return;
+  }
+
   try {
-    await surgery.handleMaladyMessage(message);
+    await task.handleMessage(message);
   } catch (error) {
-    console.error("[MALADY MESSAGE]", error);
+    console.error(
+      "[EVENT MESSAGE]",
+      error
+    );
+
+    await message.reply({
+      content:
+        "Unable to process the event command.",
+      allowedMentions: {
+        repliedUser: false
+      }
+    }).catch(() => {});
   }
 });
 
-client.on("messageDelete", async message => {
-  await crime.handleMessageDelete(message);
-  await examination.handleMessageDelete(message);
-  await task.handleMessageDelete(message);
-  await economy.handleMessageDelete(message);
+client.on(Events.MessageDelete, async message => {
+  const handlers = [
+    crime.handleMessageDelete,
+    task.handleMessageDelete,
+    surgery.handleMessageDelete
+  ];
+
+  for (const handler of handlers) {
+    if (typeof handler !== "function") {
+      continue;
+    }
+
+    try {
+      await handler(message);
+    } catch (error) {
+      console.error(
+        "[MESSAGE DELETE]",
+        error
+      );
+    }
+  }
 });
 
-client.on("messageDeleteBulk", async messages => {
-  await crime.handleMessageDeleteBulk(messages);
-  await examination.handleMessageDeleteBulk(messages);
-  await task.handleMessageDeleteBulk(messages);
-  await economy.handleMessageDeleteBulk(messages);
-});
+client.on(
+  Events.MessageBulkDelete,
+  async messages => {
+    const handlers = [
+      crime.handleMessageDeleteBulk,
+      task.handleMessageDeleteBulk,
+      surgery.handleMessageDeleteBulk
+    ];
 
-client.on("error", console.error);
+    for (const handler of handlers) {
+      if (typeof handler !== "function") {
+        continue;
+      }
 
-process.on("unhandledRejection", console.error);
+      try {
+        await handler(messages);
+      } catch (error) {
+        console.error(
+          "[BULK MESSAGE DELETE]",
+          error
+        );
+      }
+    }
+  }
+);
+
+client.on(Events.Error, console.error);
+
+process.on(
+  "unhandledRejection",
+  error => {
+    console.error(
+      "[UNHANDLED REJECTION]",
+      error
+    );
+  }
+);
 
 if (!process.env.TOKEN) {
   console.error("Missing TOKEN in .env");
   process.exit(1);
 }
 
-client.login(process.env.TOKEN).catch(error => {
-  console.error(error);
-  process.exit(1);
-});
+client.login(process.env.TOKEN)
+  .catch(error => {
+    console.error(error);
+    process.exit(1);
+  });
