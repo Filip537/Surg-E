@@ -33,7 +33,7 @@ tournament.start();
 task.start(client);
   console.log(`${readyClient.user.tag} is online.`);
 economy.start(client);
-  readyClient.user.setActivity("The Growtopia Surg-E Bot", {
+  readyClient.user.setActivity("Growtopia Buddy - Use /help for commands", {
     type: ActivityType.Playing
   });
 });
