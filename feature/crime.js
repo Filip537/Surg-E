@@ -2467,22 +2467,11 @@ function start() {
 
   cleanupTimer.unref?.();
 
-  const sources = [
-    BACKGROUND_PATH,
-    ...CARDS.map(card =>
-      emojiURL(card.emoji)
-    )
-  ].filter(Boolean);
-
-  Promise.allSettled(
-    sources.map(source =>
-      getImage(source)
-    )
-  ).then(() => {
-    console.log(
-      "[CRIME] Image preloading completed."
-    );
+if (BACKGROUND_PATH) {
+  getImage(BACKGROUND_PATH).catch(error => {
+    console.error("[CRIME BACKGROUND]", error);
   });
+}
 
   console.log(
     `[CRIME] Loaded ${VILLAINS.length} criminals and ${CARDS.length} superpowers.`
