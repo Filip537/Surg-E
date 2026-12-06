@@ -7,7 +7,10 @@ const {
   ActivityType,
   Partials,
   EmbedBuilder,
-  PermissionFlagsBits
+  PermissionFlagsBits,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle
 } = require("discord.js");
 
 const surgery = require("./feature/surgery.js");
@@ -27,6 +30,152 @@ const client = new Client({
   ]
 });
 
+function buildHelpPage(page, userId) {
+  const embed = new EmbedBuilder()
+    .setColor("#57F287")
+    .setThumbnail(
+      client.user.displayAvatarURL({ size: 256 })
+    );
+
+  if (page === "intro") {
+    embed
+      .setTitle("GrowBuddy | Introduction")
+      .setDescription(
+        "**Welcome to GrowBuddy!**\n\n" +
+        "Your free and interactive Growtopia practice companion. Explore game mechanics, improve your skills and challenge yourself without wasting in-game resources."
+      )
+      .addFields(
+        {
+          name: "About GrowBuddy",
+          value: "An interactive Growtopia simulator designed for beginners and experienced players."
+        },
+        {
+          name: "Our Purpose",
+          value: "Make practicing Growtopia mechanics easier, more accessible and entertaining."
+        },
+        {
+          name: "Future Development",
+          value: "More simulations, challenges and interactive features are coming in future updates."
+        }
+      );
+  }
+
+  if (page === "commands") {
+    embed
+      .setTitle("GrowBuddy | Commands")
+      .setDescription("Explore all available commands.")
+      .addFields(
+        {
+          name: "Surgery Commands",
+          value:
+            "**/surgery** — Perform surgery.\n" +
+            "**/surgery malady:** — Practice original maladies.\n" +
+            "**/surgery customs:** — Practice custom maladies.\n" +
+            "**/train-e** — Guided surgery training.\n" +
+            "**/surgguide** — View treatment guides."
+        },
+        {
+          name: "Crime Commands",
+          value:
+            "**/crime** — Fight criminals.\n" +
+            "**/crime criminal:** — Select a criminal."
+        },
+        {
+          name: "Malady Commands",
+          value:
+            "**/malady** — Scan a member.\n" +
+            "**/displaymaladies** — View active maladies."
+        },
+        {
+          name: "Administrator Commands",
+          value:
+            "**/setmalady** — Assign a malady.\n" +
+            "**/cure** — Cure a member.\n" +
+            "**/surgery channel:** — Post a surgery challenge.\n" +
+            "**!startevent** — Host a community event.\n" +
+            "**!endevent** — End an active event."
+        },
+        {
+          name: "General Commands",
+          value: "**/help** — Display this menu."
+        }
+      );
+  }
+
+  if (page === "features") {
+    embed
+      .setTitle("GrowBuddy | Features")
+      .setDescription("Discover everything GrowBuddy offers.")
+      .addFields(
+        {
+          name: "Surgery Simulator",
+          value: "Perform interactive surgeries using surgical tools and realistic game-inspired mechanics."
+        },
+        {
+          name: "Guided Training",
+          value: "Improve your surgery skills with step-by-step instructions."
+        },
+        {
+          name: "Custom Maladies",
+          value: "Explore unique diagnoses with challenging treatment procedures."
+        },
+        {
+          name: "Crime Simulator",
+          value: "Battle criminals using superpower cards and strategic decisions."
+        },
+        {
+          name: "Community Events",
+          value: "Participate in interactive surgery challenges hosted by server administrators."
+        },
+        {
+          name: "Malady System",
+          value: "Diagnose and treat server members with active maladies."
+        },
+        {
+          name: "Unlimited Practice",
+          value: "Practice freely without spending in-game resources."
+        },
+        {
+          name: "Multi-Server Support",
+          value: "Enjoy GrowBuddy across different Discord communities."
+        }
+      );
+  }
+
+  const pages = [
+    { id: "intro", label: "Introduction" },
+    { id: "commands", label: "Commands" },
+    { id: "features", label: "Features" }
+  ];
+
+  const pageNumber =
+    pages.findIndex(item => item.id === page) + 1;
+
+  embed.setFooter({
+    text: `GrowBuddy • Page ${pageNumber}/3`,
+    iconURL: client.user.displayAvatarURL()
+  });
+
+  const row = new ActionRowBuilder()
+    .addComponents(
+      pages.map(item =>
+        new ButtonBuilder()
+          .setCustomId(`help:${userId}:${item.id}`)
+          .setLabel(item.label)
+          .setStyle(
+            page === item.id
+              ? ButtonStyle.Primary
+              : ButtonStyle.Secondary
+          )
+          .setDisabled(page === item.id)
+      )
+    );
+
+  return {
+    embeds: [embed],
+    components: [row]
+  };
+}
 client.once(Events.ClientReady, readyClient => {
   surgery.start();
   crime.start();
@@ -45,6 +194,32 @@ client.once(Events.ClientReady, readyClient => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
+
+        if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("help:")
+    ) {
+      const [, ownerId, page] =
+        interaction.customId.split(":");
+
+      if (interaction.user.id !== ownerId) {
+        return await interaction.reply({
+          content: "Use /help to open your own menu.",
+          ephemeral: true
+        });
+      }
+
+      if (!["intro", "commands", "features"].includes(page)) {
+        return await interaction.reply({
+          content: "Invalid help page.",
+          ephemeral: true
+        });
+      }
+
+      return await interaction.update(
+        buildHelpPage(page, ownerId)
+      );
+    }
     if (interaction.isAutocomplete()) {
       if (interaction.commandName === "crime") {
         return await crime.autocomplete(interaction);
@@ -165,75 +340,13 @@ client.on(Events.InteractionCreate, async interaction => {
       case "displaymaladies":
         return await surgery.displayMaladies(interaction);
 
-      case "help": {
-        const embed = new EmbedBuilder()
-          .setColor("#57F287")
-          .setTitle("GrowBuddy | Command Guide")
-          .setDescription(
-            "Welcome to GrowBuddy, your free Growtopia practice companion!\n\n" +
-            "Practice surgery, fight criminals and participate in community events without spending tools or World Locks in Growtopia."
+      case "help":
+        return await interaction.reply(
+          buildHelpPage(
+            "intro",
+            interaction.user.id
           )
-          .setThumbnail(
-            client.user.displayAvatarURL({
-              size: 256
-            })
-          )
-          .addFields(
-            {
-              name: "Surgery Commands",
-              value:
-                "**/surgery** — Practice original and custom maladies.\n" +
-                "**/train-e** — Learn surgery with step-by-step guidance.\n" +
-                "**/surgguide** — View treatment guides.",
-              inline: false
-            },
-            {
-              name: "Crime Commands",
-              value:
-                "**/crime** — Fight Growtopia criminals using superpower cards.",
-              inline: false
-            },
-            {
-              name: "Malady Commands",
-              value:
-                "**/malady** — Scan a member for maladies.\n" +
-                "**/displaymaladies** — View infected members.",
-              inline: false
-            },
-            {
-              name: "Event Commands",
-              value:
-                "**!startevent** — Configure and host a surgery event.\n" +
-                "**!endevent** — End the active server event.\n\n" +
-                "Event hosting requires Administrator permission.",
-              inline: false
-            },
-            {
-              name: "Administrator Commands",
-              value:
-                "**/setmalady** — Assign a malady to a member.\n" +
-                "**/cure** — Cure a member's active malady.\n" +
-                "**/surgery channel:** — Post a public surgery challenge.",
-              inline: false
-            },
-            {
-              name: "About GrowBuddy",
-              value:
-                "Free practice simulations with no economy, payments or tool costs. More simulations will be introduced in future updates.",
-              inline: false
-            }
-          )
-          .setFooter({
-            text: "GrowBuddy • For entertainment purposes only",
-            iconURL:
-              client.user.displayAvatarURL()
-          })
-          .setTimestamp();
-
-        return await interaction.reply({
-          embeds: [embed]
-        });
-      }
+        );
 
       default:
         return await interaction.reply({
