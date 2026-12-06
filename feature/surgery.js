@@ -54,7 +54,7 @@ function getWeatherBackground() {
 }
 
 const sessions = new Map();
-
+const publicPanels = new Map();
 let maladies = {};
 let started = false;
 
@@ -3848,30 +3848,6 @@ function activePatient(guildId, targetId) {
 async function execute(interaction) {
   const userId = interaction.user.id;
   const guildId = interaction.guildId;
-if (
-  guildId &&
-  require("./tournament.js").isTournamentActive(
-    guildId,
-    userId
-  )
-) {
-  return interaction.reply({
-    content: "You are currently participating in a tournament. Complete your tournament before starting another surgery.",
-    ephemeral: true
-  });
-}
-  if (
-  guildId &&
-  require("./emergency.js").isEmergencyActive(
-    guildId,
-    userId
-  )
-) {
-  return interaction.reply({
-    content: "You are currently handling an emergency. Complete your emergency before starting another surgery.",
-    ephemeral: true
-  });
-}
   if (
     guildId &&
     require("./examination.js").isExamActive(guildId, userId)
@@ -3972,7 +3948,100 @@ if (selectedCustom) {
     ephemeral: true
   });
 }
+const channel = interaction.commandName === "surgery"
+  ? interaction.options.getChannel("channel")
+  : null;
 
+if (channel) {
+  if (!interaction.memberPermissions?.has("Administrator")) {
+    return interaction.reply({
+      content: "Only administrators can post surgery panels.",
+      ephemeral: true
+    });
+  }
+
+  if (target || !selectedMalady) {
+    return interaction.reply({
+      content: "Select a malady or custom malady without a user to post a panel.",
+      ephemeral: true
+    });
+  }
+
+  if (
+    channel.guildId !== guildId ||
+    ![0, 5].includes(channel.type)
+  ) {
+    return interaction.reply({
+      content: "Select a text or announcement channel in this server.",
+      ephemeral: true
+    });
+  }
+
+  await interaction.deferReply({
+    ephemeral: true
+  });
+
+  const id = randomUUID();
+
+  const panel = {
+    guildId,
+    diagnosis: selectedMalady,
+    claimed: false
+  };
+
+  publicPanels.set(id, panel);
+
+  try {
+    const embed = new EmbedBuilder()
+      .setColor(0x57F287)
+      .setTitle("Surg-E | Surgery Challenge")
+      .setDescription(
+        `A patient is waiting for treatment.\n\n` +
+        `**Malady:** ${selectedMalady}\n` +
+        `**Status:** Available\n` +
+        `**Available Slots:** 1/1\n\n` +
+        `Click the button below to perform surgery.`
+      )
+      .setThumbnail(
+        interaction.client.user.displayAvatarURL()
+      )
+      .setFooter({
+        text: "Surg-E • First come, first served"
+      });
+
+    const row = new ActionRowBuilder()
+      .addComponents(
+        new ButtonBuilder()
+          .setCustomId(`surg:claim:${id}`)
+          .setLabel("Perform Surgery")
+          .setStyle(ButtonStyle.Success)
+      );
+
+    const message = await channel.send({
+      embeds: [embed],
+      components: [row]
+    });
+
+    panel.messageId = message.id;
+
+    await interaction.editReply({
+      content: `Surgery panel posted in ${channel}.`
+    });
+
+  } catch (error) {
+    if (!panel.messageId) {
+      publicPanels.delete(id);
+    }
+
+    console.error("[SURGERY PANEL]", error);
+
+    await interaction.editReply({
+      content: "Unable to confirm panel delivery. Check the selected channel and bot permissions."
+    }).catch(() => {});
+  }
+
+  return;
+}
   const existing = sessions.get(userId);
 
 if (isActive(existing)) {
@@ -4112,7 +4181,97 @@ async function handleButton(interaction) {
   }
 
   const parts = interaction.customId.split(":");
+if (parts[1] === "claim") {
+  const panel = publicPanels.get(parts[2]);
+  const userId = interaction.user.id;
 
+  if (
+    !panel ||
+    panel.guildId !== interaction.guildId ||
+    panel.claimed ||
+    (panel.messageId && panel.messageId !== interaction.message.id)
+  ) {
+    return interaction.reply({
+      content: "This surgery panel is already claimed or has expired.",
+      ephemeral: true
+    });
+  }
+
+  if (
+    isActive(sessions.get(userId)) ||
+    require("./examination.js").isExamActive(interaction.guildId, userId)
+  ) {
+    return interaction.reply({
+      content: "Complete your active surgery or examination first.",
+      ephemeral: true
+    });
+  }
+
+  let patient;
+
+  try {
+    patient = createPatient(
+      userId,
+      interaction.user.username,
+      interaction.guildId,
+      null,
+      null,
+      panel.diagnosis
+    );
+
+    panel.claimed = true;
+    patient.busy = true;
+    sessions.set(userId, patient);
+
+    await interaction.update({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0x57F287)
+          .setTitle("Surgery Claimed")
+          .setDescription(
+            `**Malady:** ${panel.diagnosis}\n**Surgeon:** <@${userId}>`
+          )
+      ],
+      components: []
+    });
+
+    const message = await updatePanel(interaction, patient);
+
+    patient.messageId = message.id;
+    patient.channelId = message.channelId;
+
+    publicPanels.delete(parts[2]);
+
+  } catch (error) {
+    if (patient && sessions.get(userId) === patient) {
+      sessions.delete(userId);
+    }
+
+    console.error("[SURGERY CLAIM]", error);
+
+    if (!interaction.replied && !interaction.deferred) {
+      panel.claimed = false;
+
+      await interaction.reply({
+        content: "Unable to start surgery. Please try again.",
+        ephemeral: true
+      }).catch(() => {});
+    } else {
+      publicPanels.delete(parts[2]);
+
+      await interaction.editReply({
+        content: "Unable to start surgery. Ask an administrator to post another panel.",
+        embeds: [],
+        components: [],
+        attachments: []
+      }).catch(() => {});
+    }
+  } finally {
+    if (patient) patient.busy = false;
+  }
+
+  return;
+}
   const sessionId = parts[1];
   const restarting = parts[2] === "restart";
 
@@ -4175,29 +4334,6 @@ async function handleButton(interaction) {
     // RESTART SURGERY
 
     if (restarting && patient.finished) {
-if (
-  require("./tournament.js").isTournamentActive(
-    patient.guildId,
-    userId
-  )
-) {
-  return interaction.followUp({
-    content: "You are currently participating in a tournament. Complete your tournament before starting another surgery.",
-    ephemeral: true
-  });
-}
-      if (
-  require("./emergency.js").isEmergencyActive(
-    patient.guildId,
-    userId
-  )
-) {
-  return interaction.followUp({
-    content: "You must complete your active emergency before starting another surgery.",
-    ephemeral: true
-  });
-}
-
 if (
   require("./examination.js").isExamActive(
     patient.guildId,
