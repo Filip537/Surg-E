@@ -14,6 +14,7 @@ const surgguide = require("./feature/surgguide.js");
 const examination = require("./feature/examination.js");
 const task = require("./feature/task.js");
 const economy = require("./feature/economy.js");
+const crime = require("./feature/crime.js");
 
 const client = new Client({
   intents: [
@@ -28,6 +29,7 @@ client.once(Events.ClientReady, readyClient => {
   surgery.start();
   task.start(client);
   economy.start(client);
+  crime.start();
 
   console.log(`${readyClient.user.tag} is online.`);
 
@@ -82,7 +84,8 @@ client.on(Events.InteractionCreate, async interaction => {
       (
         interaction.customId.startsWith("surg:") ||
         interaction.customId.startsWith("exam:") ||
-        interaction.customId.startsWith("task:")
+        interaction.customId.startsWith("task:") ||
+        interaction.customId.startsWith("crime:")
       );
 
     if (
@@ -109,18 +112,25 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.isAutocomplete()) {
+      if (interaction.commandName === "crime") {
+        return await crime.autocomplete(interaction);
+      }
+
       if (
         interaction.commandName === "surgery" ||
         interaction.commandName === "train-e"
       ) {
-        await surgery.autocomplete(interaction);
+        return await surgery.autocomplete(interaction);
       }
 
-      return;
+      return await interaction.respond([]);
     }
 
     if (interaction.isChatInputCommand()) {
       switch (interaction.commandName) {
+
+        case "crime":
+          return await crime.execute(interaction);
 
         case "train-e":
         case "surgery":
@@ -161,7 +171,7 @@ client.on(Events.InteractionCreate, async interaction => {
             .setColor("#57F287")
             .setTitle("Surg-E | Command Guide")
             .setDescription(
-              "Welcome to Surg-E, your Growtopia surgery practice bot! Use the commands below to get started."
+              "Welcome to Surg-E, your Growtopia practice bot! Practice surgery, fight criminals, complete daily challenges and explore the economy."
             )
             .setThumbnail(
               client.user.displayAvatarURL({ size: 256 })
@@ -169,7 +179,12 @@ client.on(Events.InteractionCreate, async interaction => {
             .addFields(
               {
                 name: "/surgery",
-                value: "Practice Growtopia surgery using interactive surgical tools and treat different medical conditions.",
+                value: "Practice Growtopia surgery using interactive surgical tools and treat different medical conditions. Administrators can use the optional channel parameter to post single-use surgery challenges.",
+                inline: false
+              },
+              {
+                name: "/crime",
+                value: "Fight Growtopia criminals using 26 different superpowers. Select five superpower cards and defeat one of 18 villains.",
                 inline: false
               },
               {
@@ -254,7 +269,7 @@ client.on(Events.InteractionCreate, async interaction => {
               }
             )
             .setFooter({
-              text: "Surg-E • Growtopia Surgery Simulator",
+              text: "Surg-E • Growtopia Simulator",
               iconURL: client.user.displayAvatarURL()
             });
 
@@ -263,6 +278,13 @@ client.on(Events.InteractionCreate, async interaction => {
           });
         }
       }
+    }
+
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("crime:")
+    ) {
+      return await crime.handleButton(interaction);
     }
 
     if (
@@ -313,12 +335,14 @@ client.on(Events.MessageCreate, async message => {
 });
 
 client.on("messageDelete", async message => {
+  await crime.handleMessageDelete(message);
   await examination.handleMessageDelete(message);
   await task.handleMessageDelete(message);
   await economy.handleMessageDelete(message);
 });
 
 client.on("messageDeleteBulk", async messages => {
+  await crime.handleMessageDeleteBulk(messages);
   await examination.handleMessageDeleteBulk(messages);
   await task.handleMessageDeleteBulk(messages);
   await economy.handleMessageDeleteBulk(messages);
