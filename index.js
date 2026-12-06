@@ -11,12 +11,10 @@ const {
 
 const surgery = require("./feature/surgery.js");
 const surgguide = require("./feature/surgguide.js");
-const cook = require("./feature/cook.js");
 const examination = require("./feature/examination.js");
-const emergency = require("./feature/emergency.js");
 const task = require("./feature/task.js");
-const tournament = require("./feature/tournament.js");
 const economy = require("./feature/economy.js");
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -26,26 +24,23 @@ const client = new Client({
 });
 
 client.once(Events.ClientReady, readyClient => {
-examination.start();
-surgery.start();
-emergency.start();
-tournament.start();
-task.start(client);
+  examination.start();
+  surgery.start();
+  task.start(client);
+  economy.start(client);
+
   console.log(`${readyClient.user.tag} is online.`);
-economy.start(client);
-  readyClient.user.setActivity("Growtopia Buddy - Use /help for commands", {
-    type: ActivityType.Playing
-  });
+
+  readyClient.user.setActivity(
+    "Growtopia Buddy - Use /help for commands",
+    {
+      type: ActivityType.Playing
+    }
+  );
 });
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (
-    interaction.isAutocomplete() &&
-    ["cook", "cookbook"].includes(interaction.commandName)
-) {
-    return await cook.autocomplete(interaction);
-}
-try {
+  try {
     if (
       (
         (
@@ -75,56 +70,49 @@ try {
 
     const SURGERY_CHANNEL = "1578281741343522826";
 
-const isAdmin =
-  interaction.memberPermissions?.has("Administrator") ?? false;
+    const isAdmin =
+      interaction.memberPermissions?.has("Administrator") ?? false;
 
-const isPublicCommand =
-  interaction.isChatInputCommand() &&
-  (
-    interaction.commandName === "displaymaladies" ||
-    interaction.commandName === "surgtournament"
-  );
+    const isPublicCommand =
+      interaction.isChatInputCommand() &&
+      interaction.commandName === "displaymaladies";
 
-const isSurgeryButton =
-  interaction.isButton() &&
-  (
-    interaction.customId.startsWith("surg:") ||
-    interaction.customId.startsWith("cook:") ||
-    interaction.customId.startsWith("exam:") ||
-    interaction.customId.startsWith("emg:") ||
-    interaction.customId.startsWith("tour:") ||
-    interaction.customId.startsWith("task:")
-  );
-const isCookbookSelect =
-  interaction.isStringSelectMenu() &&
-  interaction.customId.startsWith("cookbook:");
+    const isSurgeryButton =
+      interaction.isButton() &&
+      (
+        interaction.customId.startsWith("surg:") ||
+        interaction.customId.startsWith("exam:") ||
+        interaction.customId.startsWith("task:")
+      );
 
-if (
-  interaction.channelId !== SURGERY_CHANNEL &&
-  !isAdmin &&
-  !isPublicCommand &&
-  !isSurgeryButton &&
-  !isCookbookSelect
-) {
-  if (interaction.isAutocomplete()) {
-    return await interaction.respond([]);
-  }
+    if (
+      interaction.channelId !== SURGERY_CHANNEL &&
+      !isAdmin &&
+      !isPublicCommand &&
+      !isSurgeryButton
+    ) {
+      if (interaction.isAutocomplete()) {
+        return await interaction.respond([]);
+      }
 
-  if (interaction.isChatInputCommand() || interaction.isButton()) {
-    return await interaction.reply({
-      content: `Please use Surg-E commands in <#${SURGERY_CHANNEL}>.`,
-      ephemeral: true
-    });
-  }
+      if (
+        interaction.isChatInputCommand() ||
+        interaction.isButton()
+      ) {
+        return await interaction.reply({
+          content: `Please use Surg-E commands in <#${SURGERY_CHANNEL}>.`,
+          ephemeral: true
+        });
+      }
 
-  return;
-}
+      return;
+    }
 
     if (interaction.isAutocomplete()) {
-if (
-  interaction.commandName === "surgery" ||
-  interaction.commandName === "train-e"
-) {
+      if (
+        interaction.commandName === "surgery" ||
+        interaction.commandName === "train-e"
+      ) {
         await surgery.autocomplete(interaction);
       }
 
@@ -132,50 +120,43 @@ if (
     }
 
     if (interaction.isChatInputCommand()) {
-      if (
-    ["cook", "cookbook"].includes(interaction.commandName)
-) {
-    return await cook.execute(interaction);
-}
       switch (interaction.commandName) {
-case "train-e":
-case "surgery":
-  return await surgery.execute(interaction);
+
+        case "train-e":
+        case "surgery":
+          return await surgery.execute(interaction);
 
         case "malady":
           return await surgery.scan(interaction);
-case "surgguide":
-  return await surgguide.execute(interaction);
-          case "setmalady":
-  return await surgery.setMalady(interaction);
 
-case "cure":
-  return await surgery.adminCure(interaction);
+        case "surgguide":
+          return await surgguide.execute(interaction);
 
-case "displaymaladies":
-  return await surgery.displayMaladies(interaction);
-case "examination":
-  return await examination.execute(interaction);
+        case "setmalady":
+          return await surgery.setMalady(interaction);
 
-case "surgeon":
-  return await examination.surgeon(interaction);
+        case "cure":
+          return await surgery.adminCure(interaction);
 
-case "certificate":
-  return await examination.certificate(interaction);
+        case "displaymaladies":
+          return await surgery.displayMaladies(interaction);
 
-case "examhistory":
-  return await examination.history(interaction);
+        case "examination":
+          return await examination.execute(interaction);
 
-case "surgleaderboard":
-  return await examination.leaderboard(interaction);
-case "emergency":
-  return await emergency.execute(interaction);
+        case "surgeon":
+          return await examination.surgeon(interaction);
 
+        case "certificate":
+          return await examination.certificate(interaction);
 
+        case "examhistory":
+          return await examination.history(interaction);
 
-case "surgtournament":
-  return await tournament.execute(interaction);
-case "help": {
+        case "surgleaderboard":
+          return await examination.leaderboard(interaction);
+
+        case "help": {
           const embed = new EmbedBuilder()
             .setColor("#57F287")
             .setTitle("Surg-E | Command Guide")
@@ -192,100 +173,80 @@ case "help": {
                 inline: false
               },
               {
-  name: "/cook",
-  value: "Cook different dishes using interactive ingredients, seasonings and cooking tools.",
-  inline: false
-},
-              {
-  name: "/emergency",
-  value: "Perform real-time emergency surgeries with multiple difficulty levels, complications and medical grades.",
-  inline: false
-},
-{
-  name: "/surgtournament",
-  value: "Host competitive surgery tournaments for 4, 8 or 16 participants.",
-  inline: false
-},
-{
-  name: "/cookbook",
-  value: "View available recipes and step-by-step cooking instructions.",
-  inline: false
-},
-              {
                 name: "/malady",
                 value: "Scan a user to check their current maladies.",
                 inline: false
               },
               {
-  name: "/train-e",
-  value: "Practice surgery with interactive step-by-step guidance.",
-  inline: false
-},
+                name: "/train-e",
+                value: "Practice surgery with interactive step-by-step guidance.",
+                inline: false
+              },
               {
-  name: "/surgguide",
-  value: "View step-by-step treatment guides for all Growtopia maladies.",
-  inline: false
-},
+                name: "/surgguide",
+                value: "View step-by-step treatment guides for all Growtopia maladies.",
+                inline: false
+              },
               {
-  name: "/displaymaladies",
-  value: "Display all currently infected members and their maladies.",
-  inline: false
-},
+                name: "/displaymaladies",
+                value: "Display all currently infected members and their maladies.",
+                inline: false
+              },
               {
-  name: "/examination",
-  value: "Check examination requirements, take medical examinations and earn medical licenses.",
-  inline: false
-},
-{
-  name: "/surgeon",
-  value: "View surgery statistics, success rate, streaks and medical rank.",
-  inline: false
-},
-{
-  name: "/certificate",
-  value: "Display your earned medical license certificate.",
-  inline: false
-},
-{
-  name: "/examhistory",
-  value: "View your previous medical examination results.",
-  inline: false
-},
-{
-  name: "/surgleaderboard",
-  value: "View the highest-ranked surgeons in the server.",
-  inline: false
-},
+                name: "/examination",
+                value: "Check examination requirements, take medical examinations and earn surgical licenses.",
+                inline: false
+              },
               {
-  name: "Daily Surgery Tasks",
-  value: "Complete three daily surgery challenges, including exclusive diagnoses, in <#1578591201756708874>. New tasks are generated every 24 hours.",
-  inline: false
-},
+                name: "/surgeon",
+                value: "View surgery statistics, success rate, streaks and medical rank.",
+                inline: false
+              },
               {
-  name: "/balance",
-  value: "View your World Locks, Gems and Caduceus balance.",
-  inline: false
-},
-{
-  name: "/inventory",
-  value: "View your items, equipment and consumables.",
-  inline: false
-},
-{
-  name: "/shop",
-  value: "Purchase items, exchange Caduceus and access the player marketplace.",
-  inline: false
-},
-{
-  name: "/trade",
-  value: "Securely trade items and World Locks with other members.",
-  inline: false
-},
-{
-  name: "/pay",
-  value: "Transfer World Locks to another member.",
-  inline: false
-},
+                name: "/certificate",
+                value: "Display your earned medical license certificate.",
+                inline: false
+              },
+              {
+                name: "/examhistory",
+                value: "View your previous medical examination results.",
+                inline: false
+              },
+              {
+                name: "/surgleaderboard",
+                value: "View the highest-ranked surgeons in the server.",
+                inline: false
+              },
+              {
+                name: "Daily Surgery Tasks",
+                value: "Complete three daily surgery challenges, including exclusive diagnoses, in <#1578591201756708874>. New tasks are generated every 24 hours.",
+                inline: false
+              },
+              {
+                name: "/balance",
+                value: "View your World Locks, Gems and Caduceus balance.",
+                inline: false
+              },
+              {
+                name: "/inventory",
+                value: "View your items, equipment and consumables.",
+                inline: false
+              },
+              {
+                name: "/shop",
+                value: "Purchase items, exchange Caduceus and access the player marketplace.",
+                inline: false
+              },
+              {
+                name: "/trade",
+                value: "Securely trade items and World Locks with other members.",
+                inline: false
+              },
+              {
+                name: "/pay",
+                value: "Transfer World Locks to another member.",
+                inline: false
+              },
               {
                 name: "/help",
                 value: "Display all available commands and their features.",
@@ -305,49 +266,25 @@ case "help": {
     }
 
     if (
-  interaction.isButton() &&
-  interaction.customId.startsWith("emg:")
-) {
-  return await emergency.handleButton(interaction);
-}
+      interaction.isButton() &&
+      interaction.customId.startsWith("surg:")
+    ) {
+      return await surgery.handleButton(interaction);
+    }
 
-if (
-  interaction.isButton() &&
-  interaction.customId.startsWith("tour:")
-) {
-  return await tournament.handleButton(interaction);
-}
     if (
-  interaction.isButton() &&
-  interaction.customId.startsWith("surg:")
-) {
-  return await surgery.handleButton(interaction);
-}
+      interaction.isButton() &&
+      interaction.customId.startsWith("exam:")
+    ) {
+      return await examination.handleButton(interaction);
+    }
 
-if (
-  interaction.isButton() &&
-  interaction.customId.startsWith("cook:")
-) {
-  return await cook.handleButton(interaction);
-}
-if (
-  interaction.isButton() &&
-  interaction.customId.startsWith("exam:")
-) {
-  return await examination.handleButton(interaction);
-}
-if (
-  interaction.isButton() &&
-  interaction.customId.startsWith("task:")
-) {
-  return await task.handleButton(interaction);
-}
-if (
-  interaction.isStringSelectMenu() &&
-  interaction.customId.startsWith("cookbook:")
-) {
-  return await cook.handleSelect(interaction);
-}
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("task:")
+    ) {
+      return await task.handleButton(interaction);
+    }
 
   } catch (error) {
     console.error(error);
@@ -366,6 +303,7 @@ if (
     }
   }
 });
+
 client.on(Events.MessageCreate, async message => {
   try {
     await surgery.handleMaladyMessage(message);
@@ -375,19 +313,13 @@ client.on(Events.MessageCreate, async message => {
 });
 
 client.on("messageDelete", async message => {
-  await cook.handleMessageDelete(message);
   await examination.handleMessageDelete(message);
-  await emergency.handleMessageDelete(message);
-  await tournament.handleMessageDelete(message);
   await task.handleMessageDelete(message);
   await economy.handleMessageDelete(message);
 });
 
 client.on("messageDeleteBulk", async messages => {
-  await cook.handleMessageDeleteBulk(messages);
   await examination.handleMessageDeleteBulk(messages);
-  await emergency.handleMessageDeleteBulk(messages);
-  await tournament.handleMessageDeleteBulk(messages);
   await task.handleMessageDeleteBulk(messages);
   await economy.handleMessageDeleteBulk(messages);
 });
