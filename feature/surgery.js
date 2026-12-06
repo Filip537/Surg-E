@@ -4542,12 +4542,10 @@ async function autocomplete(interaction) {
       a.name.localeCompare(b.name)
     )
     .slice(0, isCustom ? 24 : 25)
-    .map(d => ({
-      name: isCustom
-        ? `${d.name} - ${difficulties[d.difficulty] || "Normal"}`
-        : d.name,
-      value: d.name
-    }));
+.map(d => ({
+  name: d.name,
+  value: d.name
+}));
 
   if (
     isCustom &&
