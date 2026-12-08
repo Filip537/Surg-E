@@ -137,57 +137,89 @@ function extractWorld(data) {
 
 async function fetchStatus() {
   try {
-    const response = await fetch(API_URL, {
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        "Accept": "application/json",
-        "User-Agent": "GrowBuddy/1.0"
+    const response = await fetch(
+      "https://www.growtopiagame.com/detail",
+      {
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "Mozilla/5.0"
+        }
       }
-    });
+    );
 
     if (!response.ok) {
-      await response.body?.cancel();
-
-      throw new Error(
-        `HTTP ${response.status}`
-      );
+      throw new Error(`HTTP ${response.status}`);
     }
 
     const data = await response.json();
-
-    const raw = String(
-      data.online_user ?? ""
-    ).trim().replace(/,/g, "");
+    const raw = String(data.online_user ?? "")
+      .trim()
+      .replace(/,/g, "");
 
     if (!/^\d+$/.test(raw)) {
-      throw new Error(
-        "Invalid online player count."
-      );
+      throw new Error("Invalid player count");
     }
 
     const players = Number(raw);
 
-    if (!Number.isSafeInteger(players)) {
-      throw new Error(
-        "Invalid player count."
-      );
-    }
-
     return {
       players,
       world: extractWorld(data),
-      status: players > 0
-        ? "UP"
-        : "DOWN",
+      status: players > 0 ? "UP" : "UNKNOWN",
       timestamp: Date.now(),
       available: true
     };
 
   } catch (error) {
-    console.error(
-      "[GROWTOPIA STATUS]",
-      error.message
+    console.error("[STATUS API]", error.message);
+  }
+
+  try {
+    const response = await fetch(
+      "https://www.growtopiagame.com/",
+      {
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          "Accept": "text/html"
+        }
+      }
     );
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const html = await response.text();
+
+    const text = html
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/\s+/g, " ");
+
+    const match = text.match(
+      /Server\s+is\s+(up|down)\s*\|\s*([\d,]+)\s*Players\s+online/i
+    );
+
+    if (!match) {
+      throw new Error("Website status not found");
+    }
+
+    const players = Number(match[2].replace(/,/g, ""));
+
+    return {
+      players,
+      world: null,
+      status: match[1].toUpperCase(),
+      timestamp: Date.now(),
+      available: true
+    };
+
+  } catch (error) {
+    console.error("[STATUS WEBSITE]", error.message);
 
     return {
       players: null,
@@ -198,7 +230,6 @@ async function fetchStatus() {
     };
   }
 }
-
 async function collectStatus() {
   if (pending) return pending;
 
