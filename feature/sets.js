@@ -14,10 +14,7 @@ const COLOR = 0x3498db;
 const TEXTURE_PATH =
   "/home/growtopia/.wine-growtopia/drive_c/users/growtopia/AppData/Local/Growtopia/game";
 
-const DATABASE_PATH = path.join(
-  __dirname,
-  "items.json"
-);
+const DATABASE_PATH = path.join(__dirname, "items.json");
 
 const SLOTS = [
   { key: "hat", label: "Hat", type: 0 },
@@ -32,8 +29,7 @@ const SLOTS = [
 ];
 
 const textureCache = new Map();
-
-const CACHE_LIMIT = 24;
+const CACHE_LIMIT = 16;
 
 let itemCache = [];
 let databaseTime = 0;
@@ -70,15 +66,17 @@ function isValidClothing(item) {
 
   if (!item.texture) return false;
 
-  if (!Number.isInteger(item.textureX)) {
+  if (!Number.isInteger(Number(item.textureX))) {
     return false;
   }
 
-  if (!Number.isInteger(item.textureY)) {
+  if (!Number.isInteger(Number(item.textureY))) {
     return false;
   }
 
-  if (!Number.isInteger(item.clothingType)) {
+  if (!SLOTS.some(
+    slot => slot.type === Number(item.clothingType)
+  )) {
     return false;
   }
 
@@ -89,30 +87,28 @@ function isValidClothing(item) {
   if (name.startsWith("unused")) return false;
   if (name.startsWith("blank")) return false;
 
-  const filename = path.basename(item.texture);
-
   return fs.existsSync(
-    path.join(TEXTURE_PATH, filename)
+    path.join(
+      TEXTURE_PATH,
+      path.basename(item.texture)
+    )
   );
 }
 
 function randomItem(items) {
   if (!items.length) return null;
 
-  return items[
-    crypto.randomInt(items.length)
-  ];
+  return items[crypto.randomInt(items.length)];
 }
 
 function generateSet() {
-  const items = loadItems()
-    .filter(isValidClothing);
+  const items = loadItems().filter(isValidClothing);
 
   const set = {};
 
   for (const slot of SLOTS) {
     const available = items.filter(
-      item => item.clothingType === slot.type
+      item => Number(item.clothingType) === slot.type
     );
 
     set[slot.key] = randomItem(available);
@@ -130,7 +126,6 @@ function decodeRTTEX(filename) {
   );
 
   const stat = fs.statSync(fullPath);
-
   const cached = textureCache.get(filename);
 
   if (
@@ -146,26 +141,19 @@ function decodeRTTEX(filename) {
   let data = fs.readFileSync(fullPath);
 
   if (
-    data.subarray(0, 6).toString() ===
-    "RTPACK"
+    data.subarray(0, 6).toString() === "RTPACK"
   ) {
-    data = zlib.inflateSync(
-      data.subarray(32)
-    );
+    data = zlib.inflateSync(data.subarray(32));
   }
 
   if (
-    data.subarray(0, 6).toString() !==
-    "RTTXTR"
+    data.subarray(0, 6).toString() !== "RTTXTR"
   ) {
-    throw new Error(
-      `Invalid RTTEX: ${filename}`
-    );
+    throw new Error(`Invalid RTTEX: ${filename}`);
   }
 
   const height = data.readUInt32LE(8);
   const width = data.readUInt32LE(12);
-
   const format = data.readUInt32LE(16);
 
   if (
@@ -187,9 +175,9 @@ function decodeRTTEX(filename) {
 
   const pixelLength = width * height * 4;
 
-  if (data.length !== pixelLength + 124) {
+  if (data.length < pixelLength + 124) {
     throw new Error(
-      `Unsupported RTTEX layout: ${filename}`
+      `Invalid texture data: ${filename}`
     );
   }
 
@@ -199,7 +187,6 @@ function decodeRTTEX(filename) {
   );
 
   const canvas = createCanvas(width, height);
-
   const ctx = canvas.getContext("2d");
 
   const imageData = ctx.createImageData(
@@ -211,13 +198,12 @@ function decodeRTTEX(filename) {
 
   for (let y = 0; y < height; y++) {
     const sourceY = height - 1 - y;
-
-    const sourceStart = sourceY * rowLength;
+    const start = sourceY * rowLength;
 
     imageData.data.set(
       pixels.subarray(
-        sourceStart,
-        sourceStart + rowLength
+        start,
+        start + rowLength
       ),
       y * rowLength
     );
@@ -230,9 +216,7 @@ function decodeRTTEX(filename) {
     modified: stat.mtimeMs
   });
 
-  while (
-    textureCache.size > CACHE_LIMIT
-  ) {
+  while (textureCache.size > CACHE_LIMIT) {
     textureCache.delete(
       textureCache.keys().next().value
     );
@@ -241,27 +225,19 @@ function decodeRTTEX(filename) {
   return canvas;
 }
 
-function cropSprite(
-  texture,
-  x,
-  y,
-  width,
-  height
-) {
+function cropSprite(texture, x, y, width, height) {
   if (
     x < 0 ||
     y < 0 ||
+    width < 1 ||
+    height < 1 ||
     x + width > texture.width ||
     y + height > texture.height
   ) {
     return null;
   }
 
-  const canvas = createCanvas(
-    width,
-    height
-  );
-
+  const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
@@ -281,55 +257,102 @@ function cropSprite(
   return canvas;
 }
 
-function getItemSprite(item) {
-  if (!item) return null;
+function getBounds(sprite) {
+  if (!sprite) return null;
 
-  try {
-    const texture = decodeRTTEX(
-      item.texture
-    );
+  const ctx = sprite.getContext("2d");
 
-    const tileSize = 32;
+  const pixels = ctx.getImageData(
+    0,
+    0,
+    sprite.width,
+    sprite.height
+  ).data;
 
-    const sprite = cropSprite(
-      texture,
-      item.textureX * tileSize,
-      item.textureY * tileSize,
-      tileSize,
-      tileSize
-    );
+  let left = sprite.width;
+  let top = sprite.height;
+  let right = -1;
+  let bottom = -1;
 
-    return sprite;
-  } catch (error) {
-    console.error(
-      "[SETS TEXTURE]",
-      item.name,
-      error.message
-    );
+  for (let y = 0; y < sprite.height; y++) {
+    for (let x = 0; x < sprite.width; x++) {
+      const alpha =
+        pixels[(y * sprite.width + x) * 4 + 3];
 
+      if (alpha < 16) continue;
+
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+
+  if (right < left || bottom < top) {
     return null;
   }
+
+  return {
+    x: left,
+    y: top,
+    width: right - left + 1,
+    height: bottom - top + 1
+  };
 }
 
-function getBaseSprite(
-  filename,
-  x,
-  y,
-  width,
-  height
-) {
+function trimSprite(sprite) {
+  const bounds = getBounds(sprite);
+
+  if (!bounds) return null;
+
+  return cropSprite(
+    sprite,
+    bounds.x,
+    bounds.y,
+    bounds.width,
+    bounds.height
+  );
+}
+
+function getBaseSprite(filename, frameWidth, frameHeight) {
   try {
-    const texture = decodeRTTEX(
-      filename
+    const texture = decodeRTTEX(filename);
+
+    const width = Math.min(
+      frameWidth,
+      texture.width
     );
 
-    return cropSprite(
-      texture,
-      x,
-      y,
-      width,
-      height
+    const height = Math.min(
+      frameHeight,
+      texture.height
     );
+
+    for (
+      let y = 0;
+      y + height <= texture.height;
+      y += height
+    ) {
+      for (
+        let x = 0;
+        x + width <= texture.width;
+        x += width
+      ) {
+        const sprite = cropSprite(
+          texture,
+          x,
+          y,
+          width,
+          height
+        );
+
+        const trimmed = trimSprite(sprite);
+
+        if (trimmed) return trimmed;
+      }
+    }
+
+    return null;
   } catch (error) {
     console.error(
       "[SETS BASE]",
@@ -341,158 +364,250 @@ function getBaseSprite(
   }
 }
 
-function drawNative(ctx, sprite, x, y) {
+function getItemSprite(item) {
+  if (!item) return null;
+
+  try {
+    const texture = decodeRTTEX(item.texture);
+
+    const x = Number(item.textureX) * 32;
+    const y = Number(item.textureY) * 32;
+
+    const sprite = cropSprite(
+      texture,
+      x,
+      y,
+      32,
+      32
+    );
+
+    return trimSprite(sprite);
+  } catch (error) {
+    console.error(
+      "[SETS ITEM]",
+      item.name,
+      error.message
+    );
+
+    return null;
+  }
+}
+
+function drawSprite(
+  ctx,
+  sprite,
+  centerX,
+  centerY,
+  maxWidth,
+  maxHeight,
+  flip = false
+) {
   if (!sprite) return false;
+
+  const scale = Math.min(
+    maxWidth / sprite.width,
+    maxHeight / sprite.height,
+    1
+  );
+
+  const width = Math.max(
+    1,
+    Math.round(sprite.width * scale)
+  );
+
+  const height = Math.max(
+    1,
+    Math.round(sprite.height * scale)
+  );
+
+  ctx.save();
+
+  ctx.imageSmoothingEnabled = false;
+
+  ctx.translate(
+    Math.round(centerX),
+    Math.round(centerY)
+  );
+
+  if (flip) ctx.scale(-1, 1);
 
   ctx.drawImage(
     sprite,
-    Math.round(x),
-    Math.round(y)
+    -Math.floor(width / 2),
+    -Math.floor(height / 2),
+    width,
+    height
   );
+
+  ctx.restore();
 
   return true;
 }
 
 async function renderSet(set) {
   const canvas = createCanvas(96, 96);
-
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
 
-  const missing = [];
-
-  function wear(slot, x, y) {
-    if (!set[slot]) return;
-
-    if (
-      !drawNative(
-        ctx,
-        getItemSprite(set[slot]),
-        x,
-        y
-      )
-    ) {
-      missing.push(set[slot].name);
-    }
-  }
-
   const head = getBaseSprite(
     "player_head.rttex",
-    0,
-    0,
+    32,
+    32
+  );
+
+  const body = getBaseSprite(
+    "player_body_only.rttex",
     32,
     32
   );
 
   const arm = getBaseSprite(
     "player_arm.rttex",
-    0,
-    0,
     8,
+    16
+  );
+
+  const leg = getBaseSprite(
+    "player_extraleg.rttex",
+    16,
     16
   );
 
   const eyes = getBaseSprite(
     "player_eyes.rttex",
-    0,
-    0,
     32,
     32
   );
 
-  if (!head || !arm) {
+  const face = getBaseSprite(
+    "player_face.rttex",
+    32,
+    32
+  );
+
+  if (!head || !body || !arm || !leg) {
     throw new Error(
-      "Base character textures could not be decoded."
+      "Required Growtopian textures are missing."
     );
   }
 
-  ctx.fillStyle = "rgba(0,0,0,0.18)";
+  const missing = [];
 
-  ctx.beginPath();
+  function wear(
+    slot,
+    x,
+    y,
+    maxWidth,
+    maxHeight
+  ) {
+    if (!set[slot]) return;
 
-  ctx.ellipse(
-    48,
-    75,
-    15,
-    3,
-    0,
-    0,
-    Math.PI * 2
+    const sprite = getItemSprite(set[slot]);
+
+    if (!drawSprite(
+      ctx,
+      sprite,
+      x,
+      y,
+      maxWidth,
+      maxHeight
+    )) {
+      missing.push(set[slot].name);
+    }
+  }
+
+  wear("back", 48, 48, 32, 32);
+
+  drawSprite(
+    ctx,
+    leg,
+    44,
+    62,
+    8,
+    12
   );
 
-  ctx.fill();
-
-  wear("back", 32, 35);
-
-  ctx.fillStyle = "#d99b62";
-
-  ctx.fillRect(
-    40,
-    57,
-    7,
-    14
+  drawSprite(
+    ctx,
+    leg,
+    52,
+    62,
+    8,
+    12,
+    true
   );
 
-  ctx.fillRect(
-    49,
-    57,
-    7,
-    14
-  );
-
-  ctx.fillStyle = "#efbd86";
-
-  ctx.fillRect(
-    39,
-    43,
-    18,
-    17
-  );
-
-  drawNative(
+  drawSprite(
     ctx,
     arm,
-    33,
-    44
+    37,
+    48,
+    8,
+    13
   );
 
-  wear("pants", 32, 46);
+  drawSprite(
+    ctx,
+    body,
+    48,
+    49,
+    19,
+    19
+  );
 
-  wear("feet", 32, 51);
+  wear("pants", 48, 58, 23, 18);
 
-  wear("shirt", 32, 34);
+  wear("feet", 48, 65, 25, 12);
 
-  drawNative(
+  wear("shirt", 48, 48, 25, 22);
+
+  drawSprite(
     ctx,
     head,
-    32,
-    17
+    48,
+    31,
+    26,
+    26
   );
 
-  drawNative(
+  drawSprite(
+    ctx,
+    face,
+    48,
+    33,
+    20,
+    20
+  );
+
+  drawSprite(
     ctx,
     eyes,
-    32,
-    17
+    48,
+    29,
+    19,
+    12
   );
 
-  wear("hair", 32, 17);
+  wear("hair", 48, 25, 32, 28);
 
-  wear("face", 32, 17);
+  wear("face", 48, 31, 30, 24);
 
-  wear("hat", 32, 17);
+  wear("hat", 48, 20, 32, 28);
 
-  wear("chest", 32, 34);
+  wear("chest", 48, 46, 30, 24);
 
-  drawNative(
+  drawSprite(
     ctx,
     arm,
-    55,
-    44
+    59,
+    48,
+    8,
+    13,
+    true
   );
 
-  wear("hand", 47, 36);
+  wear("hand", 63, 47, 32, 32);
 
   if (missing.length) {
     console.warn(
@@ -501,21 +616,59 @@ async function renderSet(set) {
     );
   }
 
-  const output = createCanvas(
-    576,
-    576
+  const bounds = getBounds(canvas);
+
+  if (!bounds) {
+    throw new Error("Empty character render.");
+  }
+
+  const padding = 8;
+
+  const cropped = createCanvas(
+    bounds.width + padding * 2,
+    bounds.height + padding * 2
   );
 
+  const croppedCtx = cropped.getContext("2d");
+
+  croppedCtx.imageSmoothingEnabled = false;
+
+  croppedCtx.drawImage(
+    canvas,
+    bounds.x,
+    bounds.y,
+    bounds.width,
+    bounds.height,
+    padding,
+    padding,
+    bounds.width,
+    bounds.height
+  );
+
+  const output = createCanvas(512, 512);
   const outputCtx = output.getContext("2d");
 
   outputCtx.imageSmoothingEnabled = false;
 
+  const scale = Math.max(
+    1,
+    Math.floor(
+      Math.min(
+        512 / cropped.width,
+        512 / cropped.height
+      )
+    )
+  );
+
+  const width = cropped.width * scale;
+  const height = cropped.height * scale;
+
   outputCtx.drawImage(
-    canvas,
-    0,
-    0,
-    576,
-    576
+    cropped,
+    Math.floor((512 - width) / 2),
+    Math.floor((512 - height) / 2),
+    width,
+    height
   );
 
   return output.toBuffer("image/png");
@@ -542,13 +695,9 @@ async function execute(interaction) {
 
     const set = generateSet();
 
-    const available = Object.values(set)
-      .filter(Boolean);
-
-    if (!available.length) {
+    if (!Object.values(set).some(Boolean)) {
       return interaction.editReply({
-        content:
-          "No compatible clothing items were found."
+        content: "No compatible clothing items were found."
       });
     }
 
@@ -556,24 +705,17 @@ async function execute(interaction) {
 
     const attachment = new AttachmentBuilder(
       buffer,
-      {
-        name: "randomset.png"
-      }
+      { name: "randomset.png" }
     );
 
     const embed = new EmbedBuilder()
       .setColor(COLOR)
       .setTitle("Random Set")
-      .setDescription(
-        createDescription(set)
-      )
-      .setImage(
-        "attachment://randomset.png"
-      )
+      .setDescription(createDescription(set))
+      .setImage("attachment://randomset.png")
       .setFooter({
         text: interaction.user.username,
-        iconURL:
-          interaction.user.displayAvatarURL()
+        iconURL: interaction.user.displayAvatarURL()
       })
       .setTimestamp();
 
@@ -581,11 +723,9 @@ async function execute(interaction) {
       embeds: [embed],
       files: [attachment]
     });
+
   } catch (error) {
-    console.error(
-      "[SETS ERROR]",
-      error
-    );
+    console.error("[SETS ERROR]", error);
 
     const payload = {
       content:
