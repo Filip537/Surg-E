@@ -547,30 +547,29 @@ async function autocomplete(interaction) {
       if (item.actionType === 19) continue;
       if (/\bseed$/i.test(item.name)) continue;
 
-      if (mode === "break" && (item.breakable === false || !getRates(item, mode))) {
-        continue;
-      }
-
-      if (mode === "harvest" && (item.harvestable === false || !getRates(item, mode))) {
-        continue;
-      }
-
       const name = normalize(item.name);
 
+      if (focused && !name.includes(focused)) continue;
       if (seen.has(name)) continue;
 
-      let score = 0;
-
-      if (!focused) {
-        score = 1;
-      } else if (name === focused) {
-        score = 100;
-      } else if (name.startsWith(focused)) {
-        score = 80;
-      } else if (name.includes(focused)) {
-        score = 60;
-      } else {
+      if (mode === "break" && item.breakable === false) {
         continue;
+      }
+
+      if (mode === "harvest" && item.harvestable === false) {
+        continue;
+      }
+
+      if (!getRates(item, mode)) continue;
+
+      let score = 1;
+
+      if (focused) {
+        score = name === focused
+          ? 100
+          : name.startsWith(focused)
+            ? 80
+            : 60;
       }
 
       seen.add(name);
