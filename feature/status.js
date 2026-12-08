@@ -8,7 +8,7 @@ const fs = require("fs");
 const path = require("path");
 
 const API_URL =
-  "https://www.growtopiagame.com/detail";
+  "https://growtopia.tools/api/home";
 
 const HISTORY_FILE = path.join(
   __dirname,
@@ -138,12 +138,11 @@ function extractWorld(data) {
 async function fetchStatus() {
   try {
     const response = await fetch(
-      "https://www.growtopiagame.com/detail",
+      "https://growtopia.tools/api/home",
       {
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(15000),
         headers: {
-          "Accept": "application/json",
-          "User-Agent": "Mozilla/5.0"
+          "Accept": "application/json"
         }
       }
     );
@@ -153,73 +152,49 @@ async function fetchStatus() {
     }
 
     const data = await response.json();
-    const raw = String(data.online_user ?? "")
-      .trim()
-      .replace(/,/g, "");
 
-    if (!/^\d+$/.test(raw)) {
+    const server = data.official?.server;
+    const wotd = data.official?.wotd;
+
+    if (!server) {
+      throw new Error("Server data missing");
+    }
+
+    const timestamp = Date.parse(server.checked_at);
+
+    if (
+      !Number.isFinite(timestamp) ||
+      Date.now() - timestamp > 300000
+    ) {
+      throw new Error("Server data is outdated");
+    }
+
+    const players = server.players;
+
+    if (
+      !Number.isSafeInteger(players) ||
+      players < 0
+    ) {
       throw new Error("Invalid player count");
     }
 
-    const players = Number(raw);
+    const state = String(server.status)
+      .toLowerCase();
 
     return {
       players,
-      world: extractWorld(data),
-      status: players > 0 ? "UP" : "UNKNOWN",
-      timestamp: Date.now(),
+      world: wotd?.world || null,
+      status: state === "online"
+        ? "UP"
+        : state === "offline"
+          ? "DOWN"
+          : "UNKNOWN",
+      timestamp,
       available: true
     };
 
   } catch (error) {
-    console.error("[STATUS API]", error.message);
-  }
-
-  try {
-    const response = await fetch(
-      "https://www.growtopiagame.com/",
-      {
-        signal: AbortSignal.timeout(10000),
-        headers: {
-          "User-Agent": "Mozilla/5.0",
-          "Accept": "text/html"
-        }
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-
-    const html = await response.text();
-
-    const text = html
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;|&#160;/gi, " ")
-      .replace(/\s+/g, " ");
-
-    const match = text.match(
-      /Server\s+is\s+(up|down)\s*\|\s*([\d,]+)\s*Players\s+online/i
-    );
-
-    if (!match) {
-      throw new Error("Website status not found");
-    }
-
-    const players = Number(match[2].replace(/,/g, ""));
-
-    return {
-      players,
-      world: null,
-      status: match[1].toUpperCase(),
-      timestamp: Date.now(),
-      available: true
-    };
-
-  } catch (error) {
-    console.error("[STATUS WEBSITE]", error.message);
+    console.error("[STATUS]", error.message);
 
     return {
       players: null,
