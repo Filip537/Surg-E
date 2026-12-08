@@ -9,6 +9,7 @@ const MAX_AMOUNT = 1000000;
 
 let items = [];
 let itemMap = new Map();
+let idMap = new Map();
 let databaseModified = 0;
 
 function normalize(value) {
@@ -57,6 +58,7 @@ function loadItems() {
 
   items = loaded;
   itemMap = map;
+    idMap = new Map(loaded.map(item => [item.id, item]));
   databaseModified = modified;
 
   return items;
@@ -112,19 +114,68 @@ function formatResult(value) {
     : `\`${format(value)}\``;
 }
 
+function getSeed(item) {
+  const seed = idMap.get(item.id + 1);
+
+  return seed &&
+    seed.actionType === 19 &&
+    seed.growTime > 0 &&
+    normalize(seed.name) === normalize(item.name + " Seed")
+      ? seed
+      : null;
+}
+
 function getRates(item, mode) {
   const rates = item[mode];
 
-  if (!rates || typeof rates !== "object") {
+  if (
+    rates &&
+    typeof rates === "object" &&
+    ["blocks", "seeds", "gems", "essence", "xp"]
+      .some(key => validNumber(rates[key]))
+  ) {
+    return rates;
+  }
+
+  if (
+    !getSeed(item) ||
+    !Number.isInteger(item.rarity) ||
+    item.rarity < 1 ||
+    item.rarity > 100
+  ) {
     return null;
   }
 
-  if (!["blocks", "seeds", "gems", "essence", "xp"]
-    .some(key => validNumber(rates[key]))) {
-    return null;
+  const r = item.rarity;
+  const xp = 1 + Math.floor(r / 5);
+
+  if (mode === "break") {
+    return {
+      blocks: 1 / 12,
+      seeds: 0.25,
+      gems: r / (r > 30 ? 9 : 13.5),
+      essence: null,
+      xp
+    };
   }
 
-  return rates;
+  const maxFruit = {
+    "pepper tree": 8,
+    "laser grid": 8,
+    "chandelier": 8,
+    "sugar cane": 8,
+    "fish tank": 8,
+    "pinball bumper": 8
+  }[normalize(item.name)];
+
+  return {
+    blocks: maxFruit ? (1 + maxFruit) / 2 : null,
+    seeds: 4 / (r + 12),
+    gems: null,
+    xp,
+    harvesterBonus: r < 100 ? 0.1 : null,
+    dreamcatcherBonus: r < 100 ? 0.02 : null
+  };
 }
 
 function calculateBreak(item, amount) {
@@ -498,11 +549,11 @@ async function autocomplete(interaction) {
       if (item.actionType === 19) continue;
       if (/\bseed$/i.test(item.name)) continue;
 
-      if (mode === "break" && item.breakable === false) {
+      if (mode === "break" && (item.breakable === false || !getRates(item, mode))) {
         continue;
       }
 
-      if (mode === "harvest" && item.harvestable === false) {
+      if (mode === "harvest" && (item.harvestable === false || !getRates(item, mode))) {
         continue;
       }
 
