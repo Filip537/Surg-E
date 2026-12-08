@@ -281,54 +281,6 @@ function cropSprite(
   return canvas;
 }
 
-function trimSprite(sprite) {
-  if (!sprite) return null;
-
-  const ctx = sprite.getContext("2d");
-
-  const width = sprite.width;
-  const height = sprite.height;
-
-  const pixels = ctx.getImageData(
-    0,
-    0,
-    width,
-    height
-  ).data;
-
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const index = (y * width + x) * 4;
-
-      if (pixels[index + 3] < 10) {
-        continue;
-      }
-
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-  }
-
-  if (maxX < 0 || maxY < 0) {
-    return null;
-  }
-
-  return cropSprite(
-    sprite,
-    minX,
-    minY,
-    maxX - minX + 1,
-    maxY - minY + 1
-  );
-}
-
 function getItemSprite(item) {
   if (!item) return null;
 
@@ -347,7 +299,7 @@ function getItemSprite(item) {
       tileSize
     );
 
-    return trimSprite(sprite);
+    return sprite;
   } catch (error) {
     console.error(
       "[SETS TEXTURE]",
@@ -371,14 +323,12 @@ function getBaseSprite(
       filename
     );
 
-    return trimSprite(
-      cropSprite(
-        texture,
-        x,
-        y,
-        width,
-        height
-      )
+    return cropSprite(
+      texture,
+      x,
+      y,
+      width,
+      height
     );
   } catch (error) {
     console.error(
@@ -391,92 +341,38 @@ function getBaseSprite(
   }
 }
 
-function drawFitted(
-  ctx,
-  sprite,
-  centerX,
-  centerY,
-  maxWidth,
-  maxHeight
-) {
+function drawNative(ctx, sprite, x, y) {
   if (!sprite) return false;
-
-  const scale = Math.min(
-    maxWidth / sprite.width,
-    maxHeight / sprite.height
-  );
-
-  const width = Math.max(
-    1,
-    Math.round(sprite.width * scale)
-  );
-
-  const height = Math.max(
-    1,
-    Math.round(sprite.height * scale)
-  );
-
-  ctx.imageSmoothingEnabled = false;
 
   ctx.drawImage(
     sprite,
-    Math.round(centerX - width / 2),
-    Math.round(centerY - height / 2),
-    width,
-    height
+    Math.round(x),
+    Math.round(y)
   );
 
   return true;
 }
 
-function drawItem(
-  ctx,
-  item,
-  x,
-  y,
-  width,
-  height
-) {
-  return drawFitted(
-    ctx,
-    getItemSprite(item),
-    x,
-    y,
-    width,
-    height
-  );
-}
-
 async function renderSet(set) {
-  const canvas = createCanvas(320, 320);
+  const canvas = createCanvas(96, 96);
 
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
 
-  ctx.clearRect(0, 0, 320, 320);
-
   const missing = [];
 
-  function wear(
-    slot,
-    x,
-    y,
-    width,
-    height
-  ) {
+  function wear(slot, x, y) {
     if (!set[slot]) return;
 
-    const success = drawItem(
-      ctx,
-      set[slot],
-      x,
-      y,
-      width,
-      height
-    );
-
-    if (!success) {
+    if (
+      !drawNative(
+        ctx,
+        getItemSprite(set[slot]),
+        x,
+        y
+      )
+    ) {
       missing.push(set[slot].name);
     }
   }
@@ -511,23 +407,15 @@ async function renderSet(set) {
     );
   }
 
-  wear(
-    "back",
-    160,
-    156,
-    240,
-    200
-  );
-
   ctx.fillStyle = "rgba(0,0,0,0.18)";
 
   ctx.beginPath();
 
   ctx.ellipse(
-    160,
-    280,
-    55,
-    10,
+    48,
+    75,
+    15,
+    3,
     0,
     0,
     Math.PI * 2
@@ -535,130 +423,76 @@ async function renderSet(set) {
 
   ctx.fill();
 
+  wear("back", 32, 35);
+
   ctx.fillStyle = "#d99b62";
 
   ctx.fillRect(
-    132,
-    184,
-    24,
-    58
+    40,
+    57,
+    7,
+    14
   );
 
   ctx.fillRect(
-    164,
-    184,
-    24,
-    58
+    49,
+    57,
+    7,
+    14
   );
 
   ctx.fillStyle = "#efbd86";
 
   ctx.fillRect(
-    124,
-    139,
-    72,
-    70
+    39,
+    43,
+    18,
+    17
   );
 
-  drawFitted(
+  drawNative(
     ctx,
     arm,
-    116,
-    171,
-    28,
-    60
-  );
-
-  wear(
-    "pants",
-    160,
-    216,
-    80,
-    70
-  );
-
-  wear(
-    "feet",
-    160,
-    259,
-    100,
+    33,
     44
   );
 
-  wear(
-    "shirt",
-    160,
-    168,
-    88,
-    76
-  );
+  wear("pants", 32, 46);
 
-  drawFitted(
+  wear("feet", 32, 51);
+
+  wear("shirt", 32, 34);
+
+  drawNative(
     ctx,
     head,
-    160,
-    101,
-    112,
-    112
+    32,
+    17
   );
 
-  drawFitted(
+  drawNative(
     ctx,
     eyes,
-    166,
-    104,
-    60,
-    35
+    32,
+    17
   );
 
-  wear(
-    "hair",
-    160,
-    98,
-    132,
-    132
-  );
+  wear("hair", 32, 17);
 
-  wear(
-    "face",
-    164,
-    108,
-    112,
-    112
-  );
+  wear("face", 32, 17);
 
-  wear(
-    "hat",
-    160,
-    65,
-    148,
-    112
-  );
+  wear("hat", 32, 17);
 
-  wear(
-    "chest",
-    160,
-    151,
-    112,
-    100
-  );
+  wear("chest", 32, 34);
 
-  drawFitted(
+  drawNative(
     ctx,
     arm,
-    201,
-    177,
-    28,
-    60
+    55,
+    44
   );
 
-  wear(
-    "hand",
-    226,
-    188,
-    112,
-    112
-  );
+  wear("hand", 47, 36);
 
   if (missing.length) {
     console.warn(
@@ -667,7 +501,10 @@ async function renderSet(set) {
     );
   }
 
-  const output = createCanvas(640, 640);
+  const output = createCanvas(
+    576,
+    576
+  );
 
   const outputCtx = output.getContext("2d");
 
@@ -677,8 +514,8 @@ async function renderSet(set) {
     canvas,
     0,
     0,
-    640,
-    640
+    576,
+    576
   );
 
   return output.toBuffer("image/png");
