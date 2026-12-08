@@ -167,16 +167,14 @@ function getRates(item, mode) {
     "fish tank": 8,
     "pinball bumper": 8
   }[normalize(item.name)];
-
   return {
     blocks: maxFruit ? (1 + maxFruit) / 2 : null,
     seeds: 4 / (r + 12),
-    gems: null,
+    gems: r / 4,
     xp,
     harvesterBonus: r < 100 ? 0.1 : null,
     dreamcatcherBonus: r < 100 ? 0.02 : null
   };
-}
 
 function calculateBreak(item, amount) {
   const rates = getRates(item, "break");
