@@ -178,8 +178,6 @@ function getRates(item, mode) {
 }
 
 function calculateBreak(item, amount) {
-
-function calculateBreak(item, amount) {
   const rates = getRates(item, "break");
 
   if (!rates) return null;
