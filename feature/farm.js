@@ -115,19 +115,16 @@ function formatResult(value) {
 function getRates(item, mode) {
   const rates = item[mode];
 
-  if (rates && typeof rates === "object") {
-    return rates;
+  if (!rates || typeof rates !== "object") {
+    return null;
   }
 
-  return {
-    blocks: null,
-    seeds: null,
-    gems: null,
-    essence: null,
-    xp: null,
-    harvesterBonus: null,
-    dreamcatcherBonus: null
-  };
+  if (!["blocks", "seeds", "gems", "essence", "xp"]
+    .some(key => validNumber(rates[key]))) {
+    return null;
+  }
+
+  return rates;
 }
 
 function calculateBreak(item, amount) {
@@ -151,27 +148,21 @@ function calculateHarvest(item, amount) {
 
   const blocks = calculate(amount, rates.blocks);
 
-  const seeds = item.seedless === true
-    ? 0
-    : calculate(amount, rates.seeds);
-
-  const harvester = calculateBonus(
-    blocks,
-    rates.harvesterBonus
-  );
-
-  const dreamcatcher = calculateBonus(
-    blocks,
-    rates.dreamcatcherBonus
-  );
-
   return {
     blocks,
-    seeds,
+    seeds: item.seedless === true
+      ? 0
+      : calculate(amount, rates.seeds),
     gems: calculate(amount, rates.gems),
     xp: calculate(amount, rates.xp),
-    harvester,
-    dreamcatcher
+    harvester: calculateBonus(
+      blocks,
+      rates.harvesterBonus
+    ),
+    dreamcatcher: calculateBonus(
+      blocks,
+      rates.dreamcatcherBonus
+    )
   };
 }
 
@@ -200,6 +191,10 @@ function getThumbnail(item) {
     return item.image;
   }
 
+  if (Number.isInteger(item.id) && item.id > 0) {
+    return `https://cdn.growtopiawiki.com/sprites/${item.id}.png`;
+  }
+
   return null;
 }
 
@@ -209,9 +204,13 @@ function createBaseEmbed(
   amount,
   mode
 ) {
-  const title = mode === "harvest"
-    ? `Harvesting ${format(amount)} ${item.name} Trees`
-    : `Breaking ${format(amount)} ${item.name} Blocks`;
+const treeName = /\btree$/i.test(item.name)
+  ? `${item.name}s`
+  : `${item.name} Trees`;
+
+const title = mode === "harvest"
+  ? `Harvesting ${format(amount)} ${treeName}`
+  : `Breaking ${format(amount)} ${item.name} Blocks`;
 
   const embed = new EmbedBuilder()
     .setColor(EMBED_COLOR)
@@ -368,6 +367,12 @@ async function execute(interaction) {
   }
 
   try {
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply();
+    }
+
+    console.log(`[FARM EXECUTE] ${mode}`);
+
     const amount = interaction.options.getInteger(
       "amount",
       true
@@ -487,10 +492,19 @@ async function autocomplete(interaction) {
     const seen = new Set();
 
     for (const item of items) {
-      if (!item.name || !item.name.trim()) continue;
+      if (!item.name?.trim()) continue;
       if (item.name.length > 100) continue;
       if (item.id === 0) continue;
+      if (item.actionType === 19) continue;
       if (/\bseed$/i.test(item.name)) continue;
+
+      if (mode === "break" && item.breakable === false) {
+        continue;
+      }
+
+      if (mode === "harvest" && item.harvestable === false) {
+        continue;
+      }
 
       const name = normalize(item.name);
 
@@ -506,28 +520,7 @@ async function autocomplete(interaction) {
         score = 80;
       } else if (name.includes(focused)) {
         score = 60;
-      } else if (
-        Array.isArray(item.aliases) &&
-        item.aliases.some(alias =>
-          normalize(alias).includes(focused)
-        )
-      ) {
-        score = 40;
-      }
-
-      if (!score) continue;
-
-      if (
-        mode === "harvest" &&
-        item.harvestable === false
-      ) {
-        continue;
-      }
-
-      if (
-        mode === "break" &&
-        item.breakable === false
-      ) {
+      } else {
         continue;
       }
 
@@ -540,26 +533,25 @@ async function autocomplete(interaction) {
       });
     }
 
-    results.sort((a, b) =>
-      b.score - a.score ||
-      a.name.localeCompare(b.name)
-    );
-
     const choices = results
+      .sort((a, b) =>
+        b.score - a.score ||
+        a.name.localeCompare(b.name)
+      )
       .slice(0, 25)
       .map(({ name, value }) => ({
         name,
         value
       }));
 
-    console.log(
-      `[FARM AUTOCOMPLETE] ${mode} | Search: "${focused}" | Database: ${items.length} | Results: ${choices.length}`
-    );
-
     await interaction.respond(choices);
 
+    console.log(
+      `[FARM AUTOCOMPLETE OK] ${mode} | ${choices.length} results`
+    );
+
   } catch (error) {
-    console.error("[FARM AUTOCOMPLETE]", error);
+    console.error("[FARM AUTOCOMPLETE ERROR]", error);
 
     if (!interaction.responded) {
       await interaction.respond([]).catch(() => {});
