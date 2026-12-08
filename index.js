@@ -20,6 +20,8 @@ const crime = require("./feature/crime.js");
 const renderworld = require("./feature/renderworld.js");
 const status = require("./feature/status.js");
 const farm = require("./feature/farm.js");
+const sets = require("./feature/sets.js");
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -97,19 +99,20 @@ function buildHelpPage(page, userId) {
             "**!startevent** — Host a community event.\n" +
             "**!endevent** — End an active event."
         },
-{
-  name: "Farming Commands",
-  value:
-    "**/break amount: itemname:** — Calculate block-breaking rewards.\n" +
-    "**/harvest amount: itemname:** — Calculate tree-harvesting rewards."
-},
-{
-  name: "General Commands",
-  value:
-    "**/renderworld** — View a rendered Growtopia world.\n" +
-    "**/status** — View Growtopia server statistics.\n" +
-    "**/help** — Display this menu."
-}
+        {
+          name: "Farming Commands",
+          value:
+            "**/break amount: itemname:** — Calculate block-breaking rewards.\n" +
+            "**/harvest amount: itemname:** — Calculate tree-harvesting rewards."
+        },
+        {
+          name: "General Commands",
+          value:
+            "**/renderworld** — View a rendered Growtopia world.\n" +
+            "**/status** — View Growtopia server statistics.\n" +
+            "**/randomset** — Generate a random Growtopia outfit.\n" +
+            "**/help** — Display this menu."
+        }
       );
   }
 
@@ -146,22 +149,26 @@ function buildHelpPage(page, userId) {
           name: "Unlimited Practice",
           value: "Practice freely without spending in-game resources."
         },
-{
-  name: "Multi-Server Support",
-  value: "Enjoy GrowBuddy across different Discord communities."
-},
-{
-  name: "World Renderer",
-  value: "View rendered Growtopia worlds directly in Discord."
-},
-{
-  name: "Live Server Statistics",
-  value: "Track online players, server status, World of the Day and Growtopia time."
-},
-{
-  name: "Farming Calculator",
-  value: "Calculate estimated block, seed, gem, essence and XP rewards from breaking blocks and harvesting trees."
-}
+        {
+          name: "Multi-Server Support",
+          value: "Enjoy GrowBuddy across different Discord communities."
+        },
+        {
+          name: "World Renderer",
+          value: "View rendered Growtopia worlds directly in Discord."
+        },
+        {
+          name: "Live Server Statistics",
+          value: "Track online players, server status, World of the Day and Growtopia time."
+        },
+        {
+          name: "Farming Calculator",
+          value: "Calculate estimated block, seed, gem, essence and XP rewards from breaking blocks and harvesting trees."
+        },
+        {
+          name: "Random Set Generator",
+          value: "Discover random Growtopia outfits using clothing items from the item database."
+        }
       );
   }
 
@@ -199,11 +206,12 @@ function buildHelpPage(page, userId) {
     components: [row]
   };
 }
+
 client.once(Events.ClientReady, readyClient => {
-surgery.start();
-crime.start();
-task.start(client);
-status.start();
+  surgery.start();
+  crime.start();
+  task.start(client);
+  status.start();
   farm.start();
 
   console.log(`${readyClient.user.tag} is online.`);
@@ -219,8 +227,7 @@ status.start();
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
-
-        if (
+    if (
       interaction.isButton() &&
       interaction.customId.startsWith("help:")
     ) {
@@ -245,13 +252,15 @@ client.on(Events.InteractionCreate, async interaction => {
         buildHelpPage(page, ownerId)
       );
     }
+
     if (interaction.isAutocomplete()) {
       if (
-  interaction.commandName === "break" ||
-  interaction.commandName === "harvest"
-) {
-  return await farm.autocomplete(interaction);
-}
+        interaction.commandName === "break" ||
+        interaction.commandName === "harvest"
+      ) {
+        return await farm.autocomplete(interaction);
+      }
+
       if (interaction.commandName === "crime") {
         return await crime.autocomplete(interaction);
       }
@@ -340,14 +349,19 @@ client.on(Events.InteractionCreate, async interaction => {
         return await surgery.execute(interaction);
       }
 
-        case "renderworld":
-  return await renderworld.execute(interaction);
+      case "renderworld":
+        return await renderworld.execute(interaction);
 
-        case "status":
-  return await status.execute(interaction);
-        case "break":
-case "harvest":
-  return await farm.execute(interaction);
+      case "status":
+        return await status.execute(interaction);
+
+      case "break":
+      case "harvest":
+        return await farm.execute(interaction);
+
+      case "randomset":
+        return await sets.execute(interaction);
+
       case "malady":
         return await surgery.scan(interaction);
 
