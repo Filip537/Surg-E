@@ -7,11 +7,35 @@ const DAT_PATH = path.join(__dirname, "items.dat");
 const BACKUP_PATH = path.join(__dirname, "items.backup.json");
 
 const TEXTURE_PATH =
+  process.env.GT_TEXTURE_PATH ||
   "/home/growtopia/.wine-growtopia/drive_c/users/growtopia/AppData/Local/Growtopia/game";
 
+const SOURCE_URL = process.env.GT_ITEMS_JSON_URL || "";
 const SYNC_INTERVAL = 6 * 60 * 60 * 1000;
 
-const SOURCE_URL = process.env.GT_ITEMS_JSON_URL || "";
+const CLOTHING_TYPES = {
+  0: "hat",
+  1: "shirt",
+  2: "pants",
+  3: "feet",
+  4: "face",
+  5: "hand",
+  6: "back",
+  7: "hair",
+  8: "chest"
+};
+
+const SLOTS = [
+  "hat",
+  "hair",
+  "face",
+  "chest",
+  "back",
+  "hand",
+  "shirt",
+  "pants",
+  "feet"
+];
 
 let timer = null;
 let syncing = false;
@@ -20,11 +44,42 @@ let cachedMtime = 0;
 let lastSync = null;
 let lastError = null;
 
-function getClothingCategory(item) {
-  const texture = String(item.texture || "").toLowerCase();
+let idMap = new Map();
+let nameMap = new Map();
+let clothingCache = [];
 
-  if (!texture.startsWith("player_")) return null;
-  if (Number(item.actionType) !== 20) return null;
+function getClothingCategory(item) {
+  if (!item) return null;
+
+  if (Number(item.actionType) !== 20) {
+    return null;
+  }
+
+  const rawType =
+    item.clothingType ??
+    item.clothing_type ??
+    item.clothesType ??
+    item.clothes_type;
+
+  if (rawType !== undefined && rawType !== null) {
+    const type = String(rawType).toLowerCase();
+
+    if (SLOTS.includes(type)) {
+      return type;
+    }
+
+    if (CLOTHING_TYPES[Number(rawType)]) {
+      return CLOTHING_TYPES[Number(rawType)];
+    }
+  }
+
+  const texture = String(
+    item.texture || ""
+  ).toLowerCase();
+
+  if (!texture.startsWith("player_")) {
+    return null;
+  }
 
   if (texture.includes("hairhair")) return "hat";
   if (texture.includes("hair")) return "hair";
@@ -40,6 +95,45 @@ function getClothingCategory(item) {
   return null;
 }
 
+function getSpriteCoordinates(item) {
+  if (!item) return null;
+
+  const rawX =
+    item.textureX ??
+    item.texture_x ??
+    item.spriteX ??
+    item.sprite_x;
+
+  const rawY =
+    item.textureY ??
+    item.texture_y ??
+    item.spriteY ??
+    item.sprite_y;
+
+  if (
+    rawX === undefined ||
+    rawX === null ||
+    rawY === undefined ||
+    rawY === null
+  ) {
+    return null;
+  }
+
+  const x = Number(rawX);
+  const y = Number(rawY);
+
+  if (
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    x < 0 ||
+    y < 0
+  ) {
+    return null;
+  }
+
+  return { x, y };
+}
+
 function normalizeItems(raw) {
   const items = Array.isArray(raw)
     ? raw
@@ -49,12 +143,62 @@ function normalizeItems(raw) {
     throw new Error("Invalid item database format.");
   }
 
-  return items.filter(item =>
-    item &&
-    Number.isInteger(Number(item.id)) &&
-    typeof item.name === "string" &&
-    item.name.trim().length > 0
-  );
+  return items
+    .filter(item =>
+      item &&
+      item.id !== null &&
+      item.id !== undefined &&
+      Number.isInteger(Number(item.id)) &&
+      typeof item.name === "string" &&
+      item.name.trim().length > 0
+    )
+    .map(item => ({
+      ...item,
+      id: Number(item.id),
+      name: item.name.trim()
+    }));
+}
+
+function isValidClothing(item) {
+  if (!item || !item.name) return false;
+
+  if (Number(item.actionType) !== 20) {
+    return false;
+  }
+
+  const name = item.name.toLowerCase();
+
+  if (name.endsWith(" seed")) return false;
+  if (name.includes("placeholder")) return false;
+  if (name.startsWith("unused")) return false;
+  if (name.startsWith("blank")) return false;
+
+  return Boolean(getClothingCategory(item));
+}
+
+function rebuildCache(items) {
+  idMap = new Map();
+  nameMap = new Map();
+  clothingCache = [];
+
+  for (const item of items) {
+    idMap.set(Number(item.id), item);
+
+    nameMap.set(
+      item.name.toLowerCase(),
+      item
+    );
+
+    if (!isValidClothing(item)) {
+      continue;
+    }
+
+    clothingCache.push({
+      ...item,
+      clothingCategory: getClothingCategory(item),
+      spriteCoordinates: getSpriteCoordinates(item)
+    });
+  }
 }
 
 function loadItems(force = false) {
@@ -62,25 +206,35 @@ function loadItems(force = false) {
     return cachedItems;
   }
 
-  const stat = fs.statSync(DATABASE_PATH);
-
-  if (!force && cachedMtime === stat.mtimeMs) {
-    return cachedItems;
-  }
-
   try {
+    const stat = fs.statSync(DATABASE_PATH);
+
+    if (
+      !force &&
+      cachedMtime === stat.mtimeMs &&
+      cachedItems.length
+    ) {
+      return cachedItems;
+    }
+
     const raw = JSON.parse(
       fs.readFileSync(DATABASE_PATH, "utf8")
     );
 
     const items = normalizeItems(raw);
 
+    rebuildCache(items);
+
     cachedItems = items;
     cachedMtime = stat.mtimeMs;
 
     return cachedItems;
   } catch (error) {
-    console.error("[ITEMSYNC LOAD]", error.message);
+    console.error(
+      "[ITEMSYNC LOAD]",
+      error.message
+    );
+
     return cachedItems;
   }
 }
@@ -90,47 +244,82 @@ function getItems() {
 }
 
 function getItemById(id) {
-  return loadItems().find(
-    item => Number(item.id) === Number(id)
-  ) || null;
+  loadItems();
+
+  return idMap.get(Number(id)) || null;
 }
 
 function getItemByName(name) {
+  loadItems();
+
   const search = String(name || "")
     .trim()
     .toLowerCase();
 
-  return loadItems().find(
-    item => item.name.toLowerCase() === search
-  ) || null;
+  return nameMap.get(search) || null;
 }
 
 function getClothingItems(category = null) {
-  return loadItems()
-    .map(item => ({
-      ...item,
-      clothingCategory: getClothingCategory(item)
-    }))
-    .filter(item => {
-      if (!item.clothingCategory) return false;
+  loadItems();
 
-      if (category) {
-        return item.clothingCategory === category;
-      }
+  if (!category) {
+    return clothingCache.slice();
+  }
 
-      return true;
-    });
+  const search = String(category).toLowerCase();
+
+  return clothingCache.filter(
+    item => item.clothingCategory === search
+  );
 }
 
 function getTexturePath(item) {
   if (!item?.texture) return null;
 
-  const filename = path.basename(item.texture);
-  const fullPath = path.join(TEXTURE_PATH, filename);
+  const filename = path.basename(
+    String(item.texture)
+  );
+
+  const fullPath = path.join(
+    TEXTURE_PATH,
+    filename
+  );
 
   return fs.existsSync(fullPath)
     ? fullPath
     : null;
+}
+
+function getTextureByName(filename) {
+  if (!filename) return null;
+
+  const fullPath = path.join(
+    TEXTURE_PATH,
+    path.basename(String(filename))
+  );
+
+  return fs.existsSync(fullPath)
+    ? fullPath
+    : null;
+}
+
+function getPlayerTextures() {
+  if (!fs.existsSync(TEXTURE_PATH)) {
+    return [];
+  }
+
+  return fs.readdirSync(TEXTURE_PATH)
+    .filter(filename =>
+      filename.startsWith("player_") &&
+      filename.endsWith(".rttex")
+    )
+    .map(filename => ({
+      name: filename,
+      path: path.join(
+        TEXTURE_PATH,
+        filename
+      )
+    }));
 }
 
 function getDatInfo() {
@@ -138,21 +327,30 @@ function getDatInfo() {
     return null;
   }
 
-  const buffer = fs.readFileSync(DAT_PATH);
+  try {
+    const buffer = fs.readFileSync(DAT_PATH);
 
-  if (buffer.length < 6) {
+    if (buffer.length < 6) {
+      return null;
+    }
+
+    return {
+      version: buffer.readUInt16LE(0),
+      itemCount: buffer.readUInt32LE(2),
+      size: buffer.length,
+      hash: crypto
+        .createHash("sha256")
+        .update(buffer)
+        .digest("hex")
+    };
+  } catch (error) {
+    console.error(
+      "[ITEMSYNC DAT]",
+      error.message
+    );
+
     return null;
   }
-
-  return {
-    version: buffer.readUInt16LE(0),
-    itemCount: buffer.readUInt32LE(2),
-    size: buffer.length,
-    hash: crypto
-      .createHash("sha256")
-      .update(buffer)
-      .digest("hex")
-  };
 }
 
 function mergeItems(oldItems, newItems) {
@@ -163,8 +361,21 @@ function mergeItems(oldItems, newItems) {
     ])
   );
 
+  const preservedFields = [
+    "break",
+    "harvest",
+    "farmable",
+    "seedless",
+    "breakable",
+    "harvestable",
+    "aliases",
+    "image"
+  ];
+
   return newItems.map(item => {
-    const previous = oldMap.get(Number(item.id));
+    const previous = oldMap.get(
+      Number(item.id)
+    );
 
     if (!previous) {
       return item;
@@ -174,17 +385,6 @@ function mergeItems(oldItems, newItems) {
       ...previous,
       ...item
     };
-
-    const preservedFields = [
-      "break",
-      "harvest",
-      "farmable",
-      "seedless",
-      "breakable",
-      "harvestable",
-      "aliases",
-      "image"
-    ];
 
     for (const field of preservedFields) {
       if (previous[field] !== undefined) {
@@ -197,7 +397,8 @@ function mergeItems(oldItems, newItems) {
 }
 
 function saveDatabase(items) {
-  const temporaryPath = DATABASE_PATH + ".tmp";
+  const temporaryPath =
+    DATABASE_PATH + ".tmp";
 
   if (fs.existsSync(DATABASE_PATH)) {
     fs.copyFileSync(
@@ -233,19 +434,21 @@ async function sync() {
         `[ITEMSYNC] Local database: ${currentItems.length} items.`
       );
 
-      lastSync = new Date().toISOString();
       lastError = null;
 
       return false;
     }
 
-    const response = await fetch(SOURCE_URL, {
-      signal: AbortSignal.timeout(30000),
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "GrowBuddy-ItemSync"
+    const response = await fetch(
+      SOURCE_URL,
+      {
+        signal: AbortSignal.timeout(30000),
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "GrowBuddy-ItemSync"
+        }
       }
-    });
+    );
 
     if (!response.ok) {
       throw new Error(
@@ -322,19 +525,40 @@ function getStatus() {
     feet: 0
   };
 
-  for (const item of items) {
-    const category = getClothingCategory(item);
+  let itemsWithCoordinates = 0;
+  let clothingWithCoordinates = 0;
+  let clothingWithTextures = 0;
 
-    if (category && category in categories) {
+  for (const item of items) {
+    if (getSpriteCoordinates(item)) {
+      itemsWithCoordinates++;
+    }
+  }
+
+  for (const item of clothingCache) {
+    const category = item.clothingCategory;
+
+    if (category in categories) {
       categories[category]++;
+    }
+
+    if (getSpriteCoordinates(item)) {
+      clothingWithCoordinates++;
+    }
+
+    if (getTexturePath(item)) {
+      clothingWithTextures++;
     }
   }
 
   return {
     totalItems: items.length,
-    clothingItems: Object.values(categories)
-      .reduce((a, b) => a + b, 0),
+    clothingItems: clothingCache.length,
     categories,
+    itemsWithCoordinates,
+    clothingWithCoordinates,
+    clothingWithTextures,
+    playerTextures: getPlayerTextures().length,
     lastSync,
     lastError,
     syncing,
@@ -350,6 +574,10 @@ function start() {
 
   console.log(
     `[ITEMSYNC] Loaded ${items.length} items.`
+  );
+
+  console.log(
+    `[ITEMSYNC] Loaded ${clothingCache.length} clothing items.`
   );
 
   sync();
@@ -377,7 +605,10 @@ module.exports = {
   getItemByName,
   getClothingCategory,
   getClothingItems,
+  getSpriteCoordinates,
   getTexturePath,
+  getTextureByName,
+  getPlayerTextures,
   getDatInfo,
   getStatus
 };
