@@ -22,6 +22,10 @@ const maladies = [
 ];
 
 const commands = [
+    new SlashCommandBuilder()
+    .setName("randomset")
+    .setDescription("Generate a random Growtopia clothing set")
+    .setDMPermission(false),
 new SlashCommandBuilder()
   .setName("status")
   .setDescription("View live Growtopia server statistics")
