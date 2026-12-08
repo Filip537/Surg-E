@@ -175,6 +175,9 @@ function getRates(item, mode) {
     harvesterBonus: r < 100 ? 0.1 : null,
     dreamcatcherBonus: r < 100 ? 0.02 : null
   };
+}
+
+function calculateBreak(item, amount) {
 
 function calculateBreak(item, amount) {
   const rates = getRates(item, "break");
