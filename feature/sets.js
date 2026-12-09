@@ -14,7 +14,10 @@ const COLOR = 0x3498db;
 const TEXTURE_PATH =
   "/home/growtopia/.wine-growtopia/drive_c/users/growtopia/AppData/Local/Growtopia/game";
 
-const DATABASE_PATH = path.join(__dirname, "items.json");
+const DATABASE_PATH = path.join(
+  __dirname,
+  "items.json"
+);
 
 const SLOTS = [
   { key: "hat", label: "Hat", type: 0 },
@@ -29,7 +32,12 @@ const SLOTS = [
 ];
 
 const textureCache = new Map();
-const CACHE_LIMIT = 16;
+const CACHE_LIMIT = 12;
+
+const BLOCKED_ITEMS = new Set([
+  "eivor's boots",
+  "missile toad pet"
+]);
 
 let itemCache = [];
 let databaseTime = 0;
@@ -60,40 +68,58 @@ function loadItems() {
 }
 
 function isValidClothing(item) {
-  if (!item || !item.name) return false;
+  if (!item || !item.name || !item.texture) {
+    return false;
+  }
 
   if (Number(item.actionType) !== 20) {
     return false;
   }
 
-  if (!item.texture) return false;
+  const name = item.name.toLowerCase();
+  const effect = Number(item.visualEffect || 0);
+  const x = Number(item.textureX);
+  const y = Number(item.textureY);
 
-  if (
-    !Number.isInteger(Number(item.textureX)) ||
-    !Number.isInteger(Number(item.textureY))
-  ) {
+  if (!Number.isInteger(x) || x < 0) {
     return false;
   }
 
-  if (
-    Number(item.textureX) < 0 ||
-    Number(item.textureY) < 0
-  ) {
+  if (!Number.isInteger(y) || y < 0) {
+    return false;
+  }
+
+  if (name.endsWith(" seed")) return false;
+  if (name.includes("placeholder")) return false;
+  if (/\bpet\b/.test(name)) return false;
+  if (name.startsWith("unused")) return false;
+  if (name.startsWith("blank")) return false;
+
+  if (BLOCKED_ITEMS.has(name)) {
+    return false;
+  }
+
+  if (![0, 4].includes(effect)) {
     return false;
   }
 
   if (!SLOTS.some(
-    slot => slot.type === Number(item.clothingType)
+    slot =>
+      slot.type === Number(item.clothingType)
   )) {
     return false;
   }
 
-  const name = item.name.toLowerCase();
+  if (
+    !path.basename(item.texture)
+      .startsWith("player_")
+  ) {
+    return false;
+  }
 
-  if (name.endsWith(" seed")) return false;
-  if (name.includes("placeholder")) return false;
-  if (name.startsWith("unused")) return false;
-  if (name.startsWith("blank")) return false;
+  if (item.texture.includes("_icon")) {
+    return false;
+  }
 
   return fs.existsSync(
     path.join(
@@ -106,7 +132,9 @@ function isValidClothing(item) {
 function randomItem(items) {
   if (!items.length) return null;
 
-  return items[crypto.randomInt(items.length)];
+  return items[
+    crypto.randomInt(items.length)
+  ];
 }
 
 function generateSet() {
@@ -116,20 +144,45 @@ function generateSet() {
     clothingCache = {};
 
     for (const slot of SLOTS) {
-      clothingCache[slot.key] = items.filter(
-        item =>
-          Number(item.clothingType) === slot.type &&
+      clothingCache[slot.key] =
+        items.filter(item =>
+          Number(item.clothingType) ===
+            slot.type &&
           isValidClothing(item)
-      );
+        );
     }
   }
 
   const set = {};
 
   for (const slot of SLOTS) {
-    set[slot.key] = randomItem(
-      clothingCache[slot.key]
-    );
+    const available = [
+      ...clothingCache[slot.key]
+    ];
+
+    set[slot.key] = null;
+
+    for (
+      let attempt = 0;
+      attempt < 20 && available.length;
+      attempt++
+    ) {
+      const index = crypto.randomInt(
+        available.length
+      );
+
+      const item = available.splice(
+        index,
+        1
+      )[0];
+
+      const sprite = getItemSprite(item);
+
+      if (sprite && getBounds(sprite)) {
+        set[slot.key] = item;
+        break;
+      }
+    }
   }
 
   return set;
@@ -159,7 +212,8 @@ function decodeRTTEX(filename) {
   let data = fs.readFileSync(fullPath);
 
   if (
-    data.subarray(0, 6).toString() === "RTPACK"
+    data.subarray(0, 6).toString() ===
+    "RTPACK"
   ) {
     data = zlib.inflateSync(
       data.subarray(32)
@@ -167,7 +221,8 @@ function decodeRTTEX(filename) {
   }
 
   if (
-    data.subarray(0, 6).toString() !== "RTTXTR"
+    data.subarray(0, 6).toString() !==
+    "RTTXTR"
   ) {
     throw new Error(
       `Invalid RTTEX: ${filename}`
@@ -258,6 +313,8 @@ function cropSprite(
   width,
   height
 ) {
+  if (!texture) return null;
+
   if (
     x < 0 ||
     y < 0 ||
@@ -380,6 +437,7 @@ function getItemSprite(item) {
       Number(item.textureX),
       Number(item.textureY)
     );
+
   } catch (error) {
     console.error(
       "[SETS ITEM]",
@@ -455,16 +513,76 @@ function tintSkin(sprite, arm = false) {
   return output;
 }
 
+function drawAt(
+  ctx,
+  sprite,
+  x,
+  y,
+  flip = false
+) {
+  if (!sprite) return;
+
+  ctx.save();
+
+  ctx.imageSmoothingEnabled = false;
+
+  ctx.translate(
+    Math.round(x),
+    Math.round(y)
+  );
+
+  if (flip) {
+    ctx.translate(sprite.width, 0);
+    ctx.scale(-1, 1);
+  }
+
+  ctx.drawImage(sprite, 0, 0);
+
+  ctx.restore();
+}
+
+function drawAnchored(
+  ctx,
+  sprite,
+  x,
+  y,
+  anchorX = 0.5,
+  anchorY = 0.5,
+  flip = false
+) {
+  if (!sprite) return;
+
+  const bounds = getBounds(sprite);
+
+  if (!bounds) return;
+
+  const cropped = cropSprite(
+    sprite,
+    bounds.x,
+    bounds.y,
+    bounds.width,
+    bounds.height
+  );
+
+  if (!cropped) return;
+
+  drawAt(
+    ctx,
+    cropped,
+    x - cropped.width * anchorX,
+    y - cropped.height * anchorY,
+    flip
+  );
+}
+
 async function renderSet(set) {
-  const canvas = createCanvas(96, 96);
+  const canvas = createCanvas(128, 128);
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
 
-  const X = 32;
-  const Y = 32;
-
-  const missing = [];
+  const X = 48;
+  const Y = 48;
 
   const base = tintSkin(
     getFrame(
@@ -476,7 +594,7 @@ async function renderSet(set) {
 
   if (!base) {
     throw new Error(
-      "Unable to load Growtopian base frame."
+      "Unable to load Growtopian body."
     );
   }
 
@@ -486,121 +604,200 @@ async function renderSet(set) {
     0
   );
 
-  const face = getFrame(
-    "player_face.rttex",
-    0,
-    0
-  );
-
-  const armTexture = decodeRTTEX(
-    "player_arm.rttex"
-  );
-
   const arm = tintSkin(
-    trimSprite(armTexture),
+    trimSprite(
+      decodeRTTEX("player_arm.rttex")
+    ),
     true
   );
 
-  function wear(
-    slot,
-    dx = 0,
-    dy = 0
-  ) {
-    const item = set[slot];
+  const sprites = {};
 
-    if (!item) return;
-
-    const sprite = getItemSprite(item);
-
-    if (!sprite || !getBounds(sprite)) {
-      missing.push(item.name);
-      return;
-    }
-
-    ctx.drawImage(
-      sprite,
-      X + dx,
-      Y + dy
-    );
+  for (const slot of SLOTS) {
+    sprites[slot.key] =
+      getItemSprite(set[slot.key]);
   }
 
-  function drawArm(
-    x,
-    y,
-    flip = false
-  ) {
-    if (!arm) return;
+  const centerX = X + 16;
+  const headTop = Y + 1;
+  const headCenter = Y + 9;
+  const shoulderY = Y + 17;
+  const waistY = Y + 23;
+  const feetY = Y + 29;
 
-    ctx.save();
+  const back = sprites.back;
 
-    ctx.translate(
-      Math.round(x),
-      Math.round(y)
-    );
+  if (back) {
+    const name =
+      set.back.name.toLowerCase();
 
-    if (flip) {
-      ctx.scale(-1, 1);
+    const effect =
+      Number(set.back.visualEffect || 0);
+
+    const isWing =
+      name.includes("wing") ||
+      effect === 4;
+
+    if (isWing) {
+      drawAnchored(
+        ctx,
+        back,
+        centerX - 5,
+        shoulderY + 3,
+        1,
+        0.5
+      );
+    } else {
+      drawAnchored(
+        ctx,
+        back,
+        centerX - 5,
+        shoulderY,
+        0.65,
+        0.2
+      );
     }
+  }
 
-    ctx.drawImage(
+  if (arm) {
+    drawAt(
+      ctx,
       arm,
-      0,
-      0
+      X + 5,
+      Y + 17
     );
-
-    ctx.restore();
   }
 
-  wear("back");
-
-  drawArm(
-    X + 5,
-    Y + 17
-  );
-
-  ctx.drawImage(
+  drawAt(
+    ctx,
     base,
     X,
     Y
   );
 
-  wear("pants");
-  wear("feet");
-  wear("shirt");
+  if (sprites.pants) {
+    drawAnchored(
+      ctx,
+      sprites.pants,
+      centerX,
+      waistY,
+      0.5,
+      0
+    );
+  }
+
+  if (sprites.feet) {
+    drawAnchored(
+      ctx,
+      sprites.feet,
+      centerX,
+      feetY,
+      0.5,
+      1
+    );
+  }
+
+  if (sprites.shirt) {
+    drawAnchored(
+      ctx,
+      sprites.shirt,
+      centerX,
+      shoulderY,
+      0.5,
+      0
+    );
+  }
 
   if (eyes) {
-    ctx.drawImage(
+    drawAt(
+      ctx,
       eyes,
       X,
       Y
     );
   }
 
-  if (face) {
-    ctx.drawImage(
-      face,
-      X,
-      Y
+  if (sprites.hair) {
+    const name =
+      set.hair.name.toLowerCase();
+
+    const helmet =
+      name.includes("helmet") ||
+      name.includes("mask");
+
+    drawAnchored(
+      ctx,
+      sprites.hair,
+      centerX,
+      helmet
+        ? headCenter
+        : headTop + 3,
+      0.5,
+      helmet ? 0.5 : 0.3
     );
   }
 
-  wear("hair");
-  wear("face");
-  wear("hat");
-  wear("chest");
+  if (sprites.face) {
+    drawAnchored(
+      ctx,
+      sprites.face,
+      centerX + 1,
+      headCenter + 3,
+      0.5,
+      0.5
+    );
+  }
 
-  drawArm(
-    X + 27,
-    Y + 17,
-    true
-  );
+  if (sprites.hat) {
+    const name =
+      set.hat.name.toLowerCase();
 
-  wear("hand");
+    const fullHelmet =
+      name.includes("helm") ||
+      name.includes("mask") ||
+      name.includes("hood");
 
-  if (missing.length) {
-    console.warn(
-      "[SETS MISSING SPRITES]",
-      missing.join(", ")
+    drawAnchored(
+      ctx,
+      sprites.hat,
+      centerX,
+      fullHelmet
+        ? headCenter
+        : headTop + 3,
+      0.5,
+      fullHelmet ? 0.5 : 0.8
+    );
+  }
+
+  if (sprites.chest) {
+    drawAnchored(
+      ctx,
+      sprites.chest,
+      centerX + 1,
+      shoulderY + 3,
+      0.5,
+      0.5
+    );
+  }
+
+  if (arm) {
+    drawAt(
+      ctx,
+      arm,
+      X + 20,
+      Y + 17,
+      true
+    );
+  }
+
+  if (sprites.hand) {
+    drawAnchored(
+      ctx,
+      sprites.hand,
+      X + 26,
+      Y + 23,
+      0.35,
+      0.6
     );
   }
 
@@ -612,10 +809,7 @@ async function renderSet(set) {
     );
   }
 
-  const output = createCanvas(
-    512,
-    512
-  );
+  const output = createCanvas(512, 512);
 
   const outputCtx =
     output.getContext("2d");
@@ -624,10 +818,13 @@ async function renderSet(set) {
 
   const scale = Math.max(
     1,
-    Math.floor(
-      Math.min(
-        416 / bounds.width,
-        416 / bounds.height
+    Math.min(
+      10,
+      Math.floor(
+        Math.min(
+          420 / bounds.width,
+          420 / bounds.height
+        )
       )
     )
   );
@@ -651,9 +848,7 @@ async function renderSet(set) {
     height
   );
 
-  return output.toBuffer(
-    "image/png"
-  );
+  return output.toBuffer("image/png");
 }
 
 function createDescription(set) {
@@ -677,9 +872,7 @@ async function execute(interaction) {
 
     const set = generateSet();
 
-    if (
-      !Object.values(set).some(Boolean)
-    ) {
+    if (!Object.values(set).some(Boolean)) {
       return interaction.editReply({
         content:
           "No compatible clothing items were found."
