@@ -24,13 +24,31 @@ const SLOTS = [
   { key: "chest", label: "Chest", type: 8 }
 ];
 
-const textureCache = new Map();
-const CACHE_LIMIT = 12;
-
 const BLOCKED_ITEMS = new Set([
   "eivor's boots",
   "missile toad pet"
 ]);
+
+const textureCache = new Map();
+const CACHE_LIMIT = 12;
+
+const SKIN_COLOR = {
+  r: 255,
+  g: 205,
+  b: 158
+};
+
+const OFFSETS = {
+  hat: { x: 0, y: -3 },
+  hair: { x: 0, y: -4 },
+  face: { x: 0, y: -2 },
+  shirt: { x: 0, y: 0 },
+  pants: { x: 0, y: 1 },
+  feet: { x: 0, y: 2 },
+  chest: { x: 0, y: -1 },
+  back: { x: 3, y: -2 },
+  hand: { x: 0, y: 0 }
+};
 
 let itemCache = [];
 let databaseTime = 0;
@@ -70,7 +88,9 @@ function isValidClothing(item) {
   }
 
   const name = item.name.toLowerCase();
+  const texture = path.basename(item.texture);
   const effect = Number(item.visualEffect || 0);
+
   const x = Number(item.textureX);
   const y = Number(item.textureY);
 
@@ -84,9 +104,10 @@ function isValidClothing(item) {
 
   if (name.endsWith(" seed")) return false;
   if (name.includes("placeholder")) return false;
-  if (/\bpet\b/.test(name)) return false;
   if (name.startsWith("unused")) return false;
   if (name.startsWith("blank")) return false;
+  if (/\bpet\b/.test(name)) return false;
+  if (/\bmount\b/.test(name)) return false;
 
   if (BLOCKED_ITEMS.has(name)) {
     return false;
@@ -96,28 +117,31 @@ function isValidClothing(item) {
     return false;
   }
 
-  if (!SLOTS.some(
-    slot => slot.type === Number(item.clothingType)
+  if (!texture.startsWith("player_")) {
+    return false;
+  }
+
+  if (texture.includes("_icon")) {
+    return false;
+  }
+
+  if (texture.includes("player_pet")) {
+    return false;
+  }
+
+  if (texture.includes("horsepants")) {
+    return false;
+  }
+
+  if (!SLOTS.some(slot =>
+    slot.type === Number(item.clothingType)
   )) {
     return false;
   }
 
-  if (!path.basename(item.texture).startsWith("player_")) {
-    return false;
-  }
-
-  if (item.texture.includes("_icon")) {
-    return false;
-  }
-
   return fs.existsSync(
-    path.join(TEXTURE_PATH, path.basename(item.texture))
+    path.join(TEXTURE_PATH, texture)
   );
-}
-
-function randomItem(items) {
-  if (!items.length) return null;
-  return items[crypto.randomInt(items.length)];
 }
 
 function generateSet() {
@@ -137,17 +161,26 @@ function generateSet() {
   const set = {};
 
   for (const slot of SLOTS) {
-    const available = [...clothingCache[slot.key]];
+    const available = [
+      ...clothingCache[slot.key]
+    ];
 
     set[slot.key] = null;
 
     for (
       let attempt = 0;
-      attempt < 20 && available.length;
+      attempt < 30 && available.length;
       attempt++
     ) {
-      const index = crypto.randomInt(available.length);
-      const item = available.splice(index, 1)[0];
+      const index = crypto.randomInt(
+        available.length
+      );
+
+      const item = available.splice(
+        index,
+        1
+      )[0];
+
       const sprite = getItemSprite(item);
 
       if (sprite && getBounds(sprite)) {
@@ -163,11 +196,18 @@ function generateSet() {
 function decodeRTTEX(filename) {
   filename = path.basename(filename);
 
-  const fullPath = path.join(TEXTURE_PATH, filename);
+  const fullPath = path.join(
+    TEXTURE_PATH,
+    filename
+  );
+
   const stat = fs.statSync(fullPath);
   const cached = textureCache.get(filename);
 
-  if (cached && cached.modified === stat.mtimeMs) {
+  if (
+    cached &&
+    cached.modified === stat.mtimeMs
+  ) {
     textureCache.delete(filename);
     textureCache.set(filename, cached);
 
@@ -176,12 +216,22 @@ function decodeRTTEX(filename) {
 
   let data = fs.readFileSync(fullPath);
 
-  if (data.subarray(0, 6).toString() === "RTPACK") {
-    data = zlib.inflateSync(data.subarray(32));
+  if (
+    data.subarray(0, 6).toString() ===
+    "RTPACK"
+  ) {
+    data = zlib.inflateSync(
+      data.subarray(32)
+    );
   }
 
-  if (data.subarray(0, 6).toString() !== "RTTXTR") {
-    throw new Error(`Invalid RTTEX: ${filename}`);
+  if (
+    data.subarray(0, 6).toString() !==
+    "RTTXTR"
+  ) {
+    throw new Error(
+      `Invalid RTTEX: ${filename}`
+    );
   }
 
   const height = data.readUInt32LE(8);
@@ -218,10 +268,18 @@ function decodeRTTEX(filename) {
     124 + pixelLength
   );
 
-  const canvas = createCanvas(width, height);
+  const canvas = createCanvas(
+    width,
+    height
+  );
+
   const ctx = canvas.getContext("2d");
 
-  const imageData = ctx.createImageData(width, height);
+  const imageData = ctx.createImageData(
+    width,
+    height
+  );
+
   const rowLength = width * 4;
 
   for (let y = 0; y < height; y++) {
@@ -229,7 +287,10 @@ function decodeRTTEX(filename) {
     const start = sourceY * rowLength;
 
     imageData.data.set(
-      pixels.subarray(start, start + rowLength),
+      pixels.subarray(
+        start,
+        start + rowLength
+      ),
       y * rowLength
     );
   }
@@ -250,7 +311,13 @@ function decodeRTTEX(filename) {
   return canvas;
 }
 
-function cropSprite(texture, x, y, width, height) {
+function cropSprite(
+  texture,
+  x,
+  y,
+  width,
+  height
+) {
   if (!texture) return null;
 
   if (
@@ -264,7 +331,11 @@ function cropSprite(texture, x, y, width, height) {
     return null;
   }
 
-  const canvas = createCanvas(width, height);
+  const canvas = createCanvas(
+    width,
+    height
+  );
+
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
@@ -304,7 +375,9 @@ function getBounds(sprite) {
   for (let y = 0; y < sprite.height; y++) {
     for (let x = 0; x < sprite.width; x++) {
       const alpha =
-        pixels[(y * sprite.width + x) * 4 + 3];
+        pixels[
+          (y * sprite.width + x) * 4 + 3
+        ];
 
       if (alpha < 16) continue;
 
@@ -315,7 +388,10 @@ function getBounds(sprite) {
     }
   }
 
-  if (right < left || bottom < top) {
+  if (
+    right < left ||
+    bottom < top
+  ) {
     return null;
   }
 
@@ -361,11 +437,27 @@ function getItemSprite(item) {
   if (!item) return null;
 
   try {
-    return getFrame(
-      item.texture,
-      Number(item.textureX),
-      Number(item.textureY)
+    const texture = decodeRTTEX(
+      item.texture
     );
+
+    const x = Number(item.textureX);
+    const y = Number(item.textureY);
+
+    const sprite = cropSprite(
+      texture,
+      x * 32,
+      y * 32,
+      32,
+      32
+    );
+
+    if (!sprite || !getBounds(sprite)) {
+      return null;
+    }
+
+    return sprite;
+
   } catch (error) {
     console.error(
       "[SETS ITEM]",
@@ -377,7 +469,7 @@ function getItemSprite(item) {
   }
 }
 
-function tintSkin(sprite, arm = false) {
+function tintSkin(sprite, force = false) {
   if (!sprite) return null;
 
   const output = createCanvas(
@@ -398,37 +490,48 @@ function tintSkin(sprite, arm = false) {
 
   const data = image.data;
 
-  for (let i = 0; i < data.length; i += 4) {
+  for (
+    let i = 0;
+    i < data.length;
+    i += 4
+  ) {
     if (!data[i + 3]) continue;
 
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
 
-    if (
-      Math.abs(r - g) > 5 ||
-      Math.abs(g - b) > 5
-    ) {
+    const grayscale =
+      Math.abs(r - g) <= 5 &&
+      Math.abs(g - b) <= 5;
+
+    if (!grayscale) continue;
+
+    if (!force && r >= 235) {
       continue;
     }
 
-    if (!arm && r >= 235) {
-      continue;
-    }
+    const brightness =
+      (r + g + b) / 3;
+
+    const shade = Math.min(
+      1.12,
+      brightness / 200
+    );
 
     data[i] = Math.min(
       255,
-      Math.round(r * 1.23)
+      Math.round(SKIN_COLOR.r * shade)
     );
 
     data[i + 1] = Math.min(
       255,
-      Math.round(g * 0.91)
+      Math.round(SKIN_COLOR.g * shade)
     );
 
     data[i + 2] = Math.min(
       255,
-      Math.round(b * 0.65)
+      Math.round(SKIN_COLOR.b * shade)
     );
   }
 
@@ -465,42 +568,207 @@ function drawAt(
   ctx.restore();
 }
 
-function drawAnchored(
+function drawClothing(
   ctx,
   sprite,
+  slot,
   x,
-  y,
-  anchorX = 0.5,
-  anchorY = 0.5,
-  flip = false
+  y
 ) {
   if (!sprite) return;
+
+  const offset = OFFSETS[slot] || {
+    x: 0,
+    y: 0
+  };
+
+  drawAt(
+    ctx,
+    sprite,
+    x + offset.x,
+    y + offset.y
+  );
+}
+
+function getSafeTexture(filename) {
+  try {
+    return decodeRTTEX(filename);
+  } catch {
+    return null;
+  }
+}
+
+function drawBack(
+  ctx,
+  sprite,
+  item,
+  x,
+  y
+) {
+  if (!sprite || !item) return;
 
   const bounds = getBounds(sprite);
 
   if (!bounds) return;
 
-  const cropped = cropSprite(
-    sprite,
-    bounds.x,
-    bounds.y,
-    bounds.width,
-    bounds.height
+  const effect = Number(
+    item.visualEffect || 0
   );
 
-  if (!cropped) return;
+  if (effect === 4) {
+    const wing = trimSprite(sprite);
 
-  drawAt(
+    if (!wing) return;
+
+    drawAt(
+      ctx,
+      wing,
+      x + 10 - wing.width,
+      y + 13
+    );
+
+    return;
+  }
+
+  drawClothing(
     ctx,
-    cropped,
-    x - cropped.width * anchorX,
-    y - cropped.height * anchorY,
-    flip
+    sprite,
+    "back",
+    x,
+    y
   );
 }
 
-async function renderSet(set) {
-  const canvas = createCanvas(128, 128);
+function drawHair(
+  ctx,
+  sprite,
+  item,
+  x,
+  y
+) {
+  if (!sprite || !item) return;
+
+  const name = item.name.toLowerCase();
+
+  const fullHead =
+    name.includes("helmet") ||
+    name.includes("mask") ||
+    name.includes("hood");
+
+  if (fullHead) {
+    drawAt(
+      ctx,
+      sprite,
+      x,
+      y - 1
+    );
+
+    return;
+  }
+
+  drawClothing(
+    ctx,
+    sprite,
+    "hair",
+    x,
+    y
+  );
+}
+
+function drawHat(
+  ctx,
+  sprite,
+  item,
+  x,
+  y
+) {
+  if (!sprite || !item) return;
+
+  const name = item.name.toLowerCase();
+
+  const fullHead =
+    name.includes("helmet") ||
+    name.includes("mask") ||
+    name.includes("hood");
+
+  if (fullHead) {
+    drawAt(
+      ctx,
+      sprite,
+      x,
+      y - 1
+    );
+
+    return;
+  }
+
+  drawClothing(
+    ctx,
+    sprite,
+    "hat",
+    x,
+    y
+  );
+}
+
+function drawFace(
+  ctx,
+  sprite,
+  item,
+  x,
+  y
+) {
+  if (!sprite || !item) return;
+
+  const name = item.name.toLowerCase();
+
+  if (
+    name.includes("earring") ||
+    name.includes("ear stud")
+  ) {
+    drawAt(
+      ctx,
+      sprite,
+      x,
+      y - 3
+    );
+
+    return;
+  }
+
+  drawClothing(
+    ctx,
+    sprite,
+    "face",
+    x,
+    y
+  );
+}
+
+function drawHand(
+  ctx,
+  sprite,
+  item,
+  x,
+  y
+) {
+  if (!sprite || !item) return;
+
+  drawClothing(
+    ctx,
+    sprite,
+    "hand",
+    x,
+    y
+  );
+}
+
+async function renderSet(set = {}) {
+  const canvas = createCanvas(
+    128,
+    128
+  );
+
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
@@ -509,7 +777,11 @@ async function renderSet(set) {
   const Y = 48;
 
   const base = tintSkin(
-    getFrame("player_head.rttex", 3, 0)
+    getFrame(
+      "player_head.rttex",
+      3,
+      0
+    )
   );
 
   if (!base) {
@@ -524,10 +796,21 @@ async function renderSet(set) {
     0
   );
 
+  const armTexture = getSafeTexture(
+    "player_arm.rttex"
+  );
+
   const arm = tintSkin(
-    trimSprite(
-      decodeRTTEX("player_arm.rttex")
-    ),
+    trimSprite(armTexture),
+    true
+  );
+
+  const extraLegTexture = getSafeTexture(
+    "player_extraleg.rttex"
+  );
+
+  const extraLeg = tintSkin(
+    trimSprite(extraLegTexture),
     true
   );
 
@@ -539,47 +822,124 @@ async function renderSet(set) {
     );
   }
 
-  const leg = tintSkin(
-    trimSprite(
-      decodeRTTEX("player_extraleg.rttex")
-    ),
-    true
+  drawBack(
+    ctx,
+    sprites.back,
+    set.back,
+    X,
+    Y
   );
 
-  drawAt(ctx, sprites.back, X, Y);
-
-  drawAt(ctx, arm, X + 5, Y + 17);
-
-  drawAt(ctx, base, X, Y);
-
-  if (leg && !sprites.feet) {
+  if (arm) {
     drawAt(
       ctx,
-      leg,
-      X + 16 - Math.floor(leg.width / 2),
-      Y + 27
+      arm,
+      X + 5,
+      Y + 17
     );
   }
 
-  drawAt(ctx, sprites.pants, X, Y);
+  drawAt(
+    ctx,
+    base,
+    X,
+    Y
+  );
 
-  drawAt(ctx, sprites.feet, X, Y);
+  if (
+    extraLeg &&
+    !sprites.feet &&
+    !sprites.pants
+  ) {
+    drawAt(
+      ctx,
+      extraLeg,
+      X + 16 -
+        Math.floor(extraLeg.width / 2),
+      Y + 28
+    );
+  }
 
-  drawAt(ctx, sprites.shirt, X, Y);
+  drawClothing(
+    ctx,
+    sprites.pants,
+    "pants",
+    X,
+    Y
+  );
 
-  drawAt(ctx, eyes, X, Y);
+  drawClothing(
+    ctx,
+    sprites.feet,
+    "feet",
+    X,
+    Y
+  );
 
-  drawAt(ctx, sprites.hair, X, Y);
+  if (arm) {
+    drawAt(
+      ctx,
+      arm,
+      X + 20,
+      Y + 17,
+      true
+    );
+  }
 
-  drawAt(ctx, sprites.face, X, Y);
+  drawClothing(
+    ctx,
+    sprites.shirt,
+    "shirt",
+    X,
+    Y
+  );
 
-  drawAt(ctx, sprites.hat, X, Y);
+  drawClothing(
+    ctx,
+    sprites.chest,
+    "chest",
+    X,
+    Y
+  );
 
-  drawAt(ctx, sprites.chest, X, Y);
+  drawHair(
+    ctx,
+    sprites.hair,
+    set.hair,
+    X,
+    Y
+  );
 
-  drawAt(ctx, arm, X + 20, Y + 17, true);
+  drawAt(
+    ctx,
+    eyes,
+    X,
+    Y
+  );
 
-  drawAt(ctx, sprites.hand, X, Y);
+  drawFace(
+    ctx,
+    sprites.face,
+    set.face,
+    X,
+    Y
+  );
+
+  drawHat(
+    ctx,
+    sprites.hat,
+    set.hat,
+    X,
+    Y
+  );
+
+  drawHand(
+    ctx,
+    sprites.hand,
+    set.hand,
+    X,
+    Y
+  );
 
   const bounds = getBounds(canvas);
 
@@ -589,8 +949,13 @@ async function renderSet(set) {
     );
   }
 
-  const output = createCanvas(512, 512);
-  const outputCtx = output.getContext("2d");
+  const output = createCanvas(
+    512,
+    512
+  );
+
+  const outputCtx =
+    output.getContext("2d");
 
   outputCtx.imageSmoothingEnabled = false;
 
@@ -607,8 +972,11 @@ async function renderSet(set) {
     )
   );
 
-  const width = bounds.width * scale;
-  const height = bounds.height * scale;
+  const width =
+    bounds.width * scale;
+
+  const height =
+    bounds.height * scale;
 
   outputCtx.drawImage(
     canvas,
@@ -622,7 +990,9 @@ async function renderSet(set) {
     height
   );
 
-  return output.toBuffer("image/png");
+  return output.toBuffer(
+    "image/png"
+  );
 }
 
 function createDescription(set) {
@@ -646,7 +1016,9 @@ async function execute(interaction) {
 
     const set = generateSet();
 
-    if (!Object.values(set).some(Boolean)) {
+    if (
+      !Object.values(set).some(Boolean)
+    ) {
       return interaction.editReply({
         content:
           "No compatible clothing items were found."
@@ -655,12 +1027,13 @@ async function execute(interaction) {
 
     const buffer = await renderSet(set);
 
-    const attachment = new AttachmentBuilder(
-      buffer,
-      {
-        name: "randomset.png"
-      }
-    );
+    const attachment =
+      new AttachmentBuilder(
+        buffer,
+        {
+          name: "randomset.png"
+        }
+      );
 
     const embed = new EmbedBuilder()
       .setColor(COLOR)
@@ -673,7 +1046,8 @@ async function execute(interaction) {
       )
       .setFooter({
         text: interaction.user.username,
-        iconURL: interaction.user.displayAvatarURL()
+        iconURL:
+          interaction.user.displayAvatarURL()
       })
       .setTimestamp();
 
@@ -683,7 +1057,10 @@ async function execute(interaction) {
     });
 
   } catch (error) {
-    console.error("[SETS ERROR]", error);
+    console.error(
+      "[SETS ERROR]",
+      error
+    );
 
     const payload = {
       content:
