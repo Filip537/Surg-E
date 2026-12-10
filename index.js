@@ -138,12 +138,12 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.customId.startsWith("task:")) {
         return await task.handleButton(interaction);
       }
-      if (
-        interaction.isButton() &&
-        interaction.customId.startsWith("quest:")
-      ) {
-        return await quest.handleButton(interaction);
-      }
+if (
+  interaction.isStringSelectMenu() &&
+  interaction.customId.startsWith("quest:")
+) {
+  return await quest.handleButton(interaction);
+}
       if (
         interaction.isButton() &&
         interaction.customId.startsWith("crime:")
