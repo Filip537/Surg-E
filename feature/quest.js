@@ -115,12 +115,17 @@ async function getCached(key, loader, force = false) {
   }
 
   const request = (async () => {
+    const requestDate = getGTDate();
     const data = await loader();
+
+    if (requestDate !== getGTDate()) {
+      throw new Error("Growtopia date changed during retrieval.");
+    }
 
     cache.set(key, {
       data,
       timestamp: Date.now(),
-      date: getGTDate()
+      date: requestDate
     });
 
     return data;
@@ -184,7 +189,9 @@ async function fetchDailyQuest() {
 
       if (cells.length < 2) return;
 
-      const name = cleanText(cells.eq(0).text());
+      const name = cleanText(
+        cells.eq(0).text()
+      );
 
       const amount = Number(
         cleanText(cells.eq(1).text())
@@ -228,7 +235,9 @@ async function fetchDailyQuest() {
   return {
     date: questDate,
     items,
-    totalCost: totalMatch ? totalMatch[1] : null,
+    totalCost: totalMatch
+      ? totalMatch[1]
+      : null,
     reward: "1 Growtoken",
     reset: getNextReset(),
     updatedAt: Date.now()
@@ -303,26 +312,14 @@ async function fetchEvents() {
 
     active.push({
       name,
-      remaining: directText
-        .replace(/^Live\s*[•·-]?\s*/i, "")
+      remaining: directText.replace(
+        /^Live\s*[•·-]?\s*/i,
+        ""
+      )
     });
   });
 
   if (!active.length) {
-    const headings = $("h6, h5, h4").toArray();
-
-    const todayHeading = headings.find(element =>
-      cleanText($(element).text())
-        .toLowerCase()
-        .includes(getGTDisplayDate().toLowerCase())
-    );
-
-    if (!todayHeading) {
-      throw new Error(
-        "Current event calendar could not be verified."
-      );
-    }
-
     throw new Error(
       "No active events could be verified."
     );
@@ -334,77 +331,75 @@ async function fetchEvents() {
   };
 }
 
-function formatDailyQuest(result) {
-  if (result.status !== "fulfilled") {
-    return [
-      "Current daily quest is temporarily unavailable.",
-      "",
-      `[Check Daily Quest](${DAILY_URL})`
-    ].join("\n");
-  }
+function getItemEmoji(client, itemName) {
+  const normalize = value =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
 
-  const data = result.value;
+  const target = normalize(itemName);
 
-  const lines = data.items.map(item =>
-    `**${item.amount.toLocaleString()} × ${item.name}**`
+  if (!target) return "";
+
+  const emoji = client.application?.emojis?.cache?.find(
+    item => normalize(item.name) === target
   );
 
-  lines.push("");
-  lines.push(`**Reward:** ${data.reward}`);
-
-  if (data.totalCost) {
-    lines.push(
-      `**Estimated Cost:** ${data.totalCost}`
-    );
-  }
-
-  lines.push(
-    `**Resets:** <t:${data.reset}:R>`
-  );
-
-  lines.push(
-    `[View Source](${DAILY_URL})`
-  );
-
-  return lines.join("\n");
+  return emoji ? `${emoji} ` : "";
 }
 
-function formatBiweeklyQuest() {
+function formatDailyQuest(result, client) {
+  if (result.status !== "fulfilled") {
+    return "Daily quest data is currently unavailable.";
+  }
+
+  return result.value.items.map(item => {
+    const emoji = getItemEmoji(
+      client,
+      item.name
+    );
+
+    return (
+      `${emoji}**${item.name}**` +
+      ` — ×${item.amount.toLocaleString("en-US")}`
+    );
+  }).join("\n");
+}
+
+function formatBiweeklyQuest(client) {
+  const emoji = getItemEmoji(
+    client,
+    "Soul Stone"
+  );
+
   return [
-    "**Objective:** Complete 3 assigned tasks.",
-    "**Reward:** 1 Soul Stone",
+    `${emoji}**Reward:** 1 Soul Stone`,
     "**Duration:** 2 weeks",
     "",
-    "Objectives may differ between players.",
-    "Call Crazy Jim using a Telephone (12345) to view your current tasks.",
-    "",
-    `[Quest Information](${BIWEEKLY_URL})`
+    "Complete your assigned personal objectives.",
+    "Check your current tasks in-game."
   ].join("\n");
 }
 
 function formatEvents(result) {
   if (result.status !== "fulfilled") {
-    return [
-      "Unable to verify current active events.",
-      "",
-      `[View Event Calendar](${EVENT_URL})`
-    ].join("\n");
+    return "Live event data is currently unavailable.";
   }
 
   const events = result.value.active;
 
-  const lines = events.slice(0, 10).map(event =>
+  if (!events.length) {
+    return "No active events reported.";
+  }
+
+  return events.slice(0, 8).map(event =>
     `**${event.name}**\n${event.remaining}`
-  );
-
-  lines.push(
-    `[View Event Calendar](${EVENT_URL})`
-  );
-
-  return lines.join("\n\n").slice(0, 1024);
+  ).join("\n\n").slice(0, 1024);
 }
 
 async function buildQuest(interaction, force = false) {
+  const client = interaction.client;
+
   const [daily, events] = await Promise.allSettled([
     getCached(
       "daily",
@@ -432,35 +427,117 @@ async function buildQuest(interaction, force = false) {
     );
   }
 
+  try {
+    if (client.application?.emojis) {
+      const lastFetch = cache.get("emojiFetch");
+
+      if (
+        !lastFetch ||
+        Date.now() - lastFetch.timestamp >
+          CACHE_DURATION
+      ) {
+        await client.application.emojis.fetch();
+
+        cache.set("emojiFetch", {
+          timestamp: Date.now()
+        });
+      }
+    }
+  } catch (error) {
+    console.error(
+      "[QUEST EMOJIS]",
+      error.message
+    );
+  }
+
+  const dailyAvailable =
+    daily.status === "fulfilled";
+
+  const growtokenEmoji = getItemEmoji(
+    client,
+    "Growtoken"
+  );
+
+  const worldLockEmoji = getItemEmoji(
+    client,
+    "World Lock"
+  );
+
+  const reward = dailyAvailable
+    ? `${growtokenEmoji}**1 Growtoken**`
+    : "Unavailable";
+
+  const cost = dailyAvailable
+    ? daily.value.totalCost
+      ? `${worldLockEmoji}**${daily.value.totalCost}**`
+      : "Unknown"
+    : "Unavailable";
+
   const embed = new EmbedBuilder()
     .setColor("#57F287")
-    .setAuthor({
-      name: "GrowBuddy - Quests & Events",
-      iconURL: interaction.client.user.displayAvatarURL()
-    })
+    .setTitle("GrowBuddy | Quest Tracker")
+    .setThumbnail(
+      client.user.displayAvatarURL({
+        size: 256
+      })
+    )
     .setDescription(
-      `**${getGTDisplayDate()}**\nGrowtopia Time (GT)`
+      `**${getGTDisplayDate()}**\n` +
+      "Growtopia Time (GT)"
     )
     .addFields(
       {
-        name: "Daily Quest",
-        value: formatDailyQuest(daily),
+        name: "━━━━━━━━━━━━━━━━━━━━",
+        value: "**__Daily Quest__**",
         inline: false
       },
       {
-        name: "Bi-Weekly Soul Stone Quest",
-        value: formatBiweeklyQuest(),
+        name: "Required Items",
+        value: formatDailyQuest(
+          daily,
+          client
+        ),
         inline: false
       },
       {
-        name: "Current Events",
+        name: "Reward",
+        value: reward,
+        inline: true
+      },
+      {
+        name: "Estimated Cost",
+        value: cost,
+        inline: true
+      },
+      {
+        name: "Next Reset",
+        value: `<t:${getNextReset()}:R>`,
+        inline: true
+      },
+      {
+        name: "━━━━━━━━━━━━━━━━━━━━",
+        value: "**__Bi-Weekly Quest__**",
+        inline: false
+      },
+      {
+        name: "Soul Stone Quest",
+        value: formatBiweeklyQuest(client),
+        inline: false
+      },
+      {
+        name: "━━━━━━━━━━━━━━━━━━━━",
+        value: "**__Current Events__**",
+        inline: false
+      },
+      {
+        name: "Active Events",
         value: formatEvents(events),
         inline: false
       }
     )
     .setFooter({
       text: "GrowBuddy • Community Quest & Event Data",
-      iconURL: interaction.client.user.displayAvatarURL()
+      iconURL: client.user.displayAvatarURL()
     })
     .setTimestamp();
 
@@ -474,6 +551,11 @@ async function buildQuest(interaction, force = false) {
       new ButtonBuilder()
         .setLabel("Daily Quest")
         .setURL(DAILY_URL)
+        .setStyle(ButtonStyle.Link),
+
+      new ButtonBuilder()
+        .setLabel("Bi-Weekly Quest")
+        .setURL(BIWEEKLY_URL)
         .setStyle(ButtonStyle.Link),
 
       new ButtonBuilder()
@@ -492,15 +574,23 @@ async function execute(interaction) {
   await interaction.deferReply();
 
   try {
-    const payload = await buildQuest(interaction);
+    const payload = await buildQuest(
+      interaction
+    );
 
-    return await interaction.editReply(payload);
+    return await interaction.editReply(
+      payload
+    );
 
   } catch (error) {
-    console.error("[QUEST ERROR]", error);
+    console.error(
+      "[QUEST ERROR]",
+      error
+    );
 
     return await interaction.editReply({
-      content: "Unable to retrieve Growtopia quest information.",
+      content:
+        "Unable to retrieve Growtopia quest information.",
       embeds: [],
       components: []
     });
@@ -508,7 +598,9 @@ async function execute(interaction) {
 }
 
 async function handleButton(interaction) {
-  if (interaction.customId !== "quest:refresh") {
+  if (
+    interaction.customId !== "quest:refresh"
+  ) {
     return;
   }
 
@@ -520,13 +612,19 @@ async function handleButton(interaction) {
       true
     );
 
-    return await interaction.editReply(payload);
+    return await interaction.editReply(
+      payload
+    );
 
   } catch (error) {
-    console.error("[QUEST REFRESH]", error);
+    console.error(
+      "[QUEST REFRESH]",
+      error
+    );
 
     return await interaction.followUp({
-      content: "Unable to refresh quest information.",
+      content:
+        "Unable to refresh quest information.",
       ephemeral: true
     });
   }
