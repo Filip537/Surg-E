@@ -18,7 +18,7 @@ const renderworld = require("./feature/renderworld.js");
 const status = require("./feature/status.js");
 const farm = require("./feature/farm.js");
 const sets = require("./feature/sets.js");
-
+const quest = require("./feature/quest.js");
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -49,6 +49,7 @@ function buildHelpMenu() {
       "**General**",
       "`/status`: View Growtopia server statistics.",
       "`/renderworld`: Render a Growtopia world.",
+            "`/quest`: View current quests and events.",
       "",
       "**Calculators**",
       "`/harvest`: Calculate tree harvesting drops.",
@@ -137,7 +138,12 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.customId.startsWith("task:")) {
         return await task.handleButton(interaction);
       }
-
+      if (
+        interaction.isButton() &&
+        interaction.customId.startsWith("quest:")
+      ) {
+        return await quest.handleButton(interaction);
+      }
       if (
         interaction.isButton() &&
         interaction.customId.startsWith("crime:")
@@ -247,6 +253,9 @@ client.on(Events.InteractionCreate, async interaction => {
       case "displaymaladies":
         return await surgery.displayMaladies(interaction);
 
+
+            case "quest":
+        return await quest.execute(interaction);
       case "help":
         return await interaction.reply(
           buildHelpMenu()
