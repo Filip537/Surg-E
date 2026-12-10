@@ -19,6 +19,8 @@ const status = require("./feature/status.js");
 const farm = require("./feature/farm.js");
 const sets = require("./feature/sets.js");
 const quest = require("./feature/quest.js");
+const price = require("./feature/price.js");
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -49,7 +51,8 @@ function buildHelpMenu() {
       "**General**",
       "`/status`: View Growtopia server statistics.",
       "`/renderworld`: Render a Growtopia world.",
-            "`/quest`: View current quests and events.",
+      "`/quest`: View current quests and events.",
+      "`/price`: Check item prices and historical market trends.",
       "",
       "**Calculators**",
       "`/harvest`: Calculate tree harvesting drops.",
@@ -93,6 +96,7 @@ client.once(Events.ClientReady, readyClient => {
   task.start(client);
   status.start();
   farm.start();
+  price.startTracking();
 
   console.log(`${readyClient.user.tag} is online.`);
   console.log("GrowBuddy is ready.");
@@ -114,6 +118,10 @@ client.on(Events.InteractionCreate, async interaction => {
         interaction.commandName === "harvest"
       ) {
         return await farm.autocomplete(interaction);
+      }
+
+      if (interaction.commandName === "price") {
+        return await price.autocomplete(interaction);
       }
 
       if (interaction.commandName === "crime") {
@@ -138,12 +146,24 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.customId.startsWith("task:")) {
         return await task.handleButton(interaction);
       }
-if (
-  interaction.isStringSelectMenu() &&
-  interaction.customId.startsWith("quest:")
-) {
-  return await quest.handleButton(interaction);
-}
+
+      if (
+        interaction.isStringSelectMenu() &&
+        interaction.customId.startsWith("price:")
+      ) {
+        return await price.handleButton(interaction);
+      }
+
+      if (
+        (
+          interaction.isButton() ||
+          interaction.isStringSelectMenu()
+        ) &&
+        interaction.customId.startsWith("quest:")
+      ) {
+        return await quest.handleButton(interaction);
+      }
+
       if (
         interaction.isButton() &&
         interaction.customId.startsWith("crime:")
@@ -215,6 +235,9 @@ if (
       case "status":
         return await status.execute(interaction);
 
+      case "price":
+        return await price.execute(interaction);
+
       case "break":
       case "harvest":
         return await farm.execute(interaction);
@@ -253,9 +276,9 @@ if (
       case "displaymaladies":
         return await surgery.displayMaladies(interaction);
 
-
-            case "quest":
+      case "quest":
         return await quest.execute(interaction);
+
       case "help":
         return await interaction.reply(
           buildHelpMenu()
@@ -274,6 +297,15 @@ if (
       "[INTERACTION ERROR]",
       error
     );
+
+    if (interaction.isAutocomplete()) {
+      if (!interaction.responded) {
+        await interaction.respond([])
+          .catch(() => {});
+      }
+
+      return;
+    }
 
     if (!interaction.isRepliable()) {
       return;
