@@ -14,11 +14,13 @@ const EVENT_URL = "https://growtopiawiki.com/";
 const WL_EMOJI = "<:worldlock192x1922:1580433190646976562>";
 const GT_EMOJI = "<:growtoken:1580433340891398246>";
 
+const GT_TIMEZONE = "America/New_York";
 const CACHE_DURATION = 5 * 60 * 1000;
 const REQUEST_TIMEOUT = 15000;
 
 const cache = new Map();
 const pending = new Map();
+const iconCache = new Map();
 
 function cleanText(value) {
   return String(value || "")
@@ -27,41 +29,39 @@ function cleanText(value) {
     .trim();
 }
 
-function getGTDate(offset = 0) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(new Date());
-
-  const year = Number(
-    parts.find(p => p.type === "year").value
+function getGTDate(offset = 0, timezone = GT_TIMEZONE) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(new Date())
+      .map(part => [part.type, part.value])
   );
 
-  const month = Number(
-    parts.find(p => p.type === "month").value
-  );
-
-  const day = Number(
-    parts.find(p => p.type === "day").value
-  );
-
-  const date = new Date(
-    Date.UTC(year, month - 1, day + offset)
-  );
-
-  return date.toISOString().slice(0, 10);
+  return new Date(
+    Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day) + offset
+    )
+  ).toISOString().slice(0, 10);
 }
 
-function getGTDisplayDate(offset = 0) {
+function getGTDisplayDate(
+  offset = 0,
+  timezone = GT_TIMEZONE
+) {
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: "UTC",
     day: "numeric",
     month: "long",
     year: "numeric"
   }).format(
-    new Date(`${getGTDate(offset)}T12:00:00Z`)
+    new Date(
+      `${getGTDate(offset, timezone)}T12:00:00Z`
+    )
   );
 }
 
@@ -79,51 +79,162 @@ function getOrdinal(number) {
   }`;
 }
 
-function getCalendarDate(offset = 0) {
-  const date = getGTDisplayDate(offset);
-
-  return date.replace(
-    /^\d+/,
-    value => getOrdinal(Number(value))
-  ).toUpperCase();
+function getCalendarDate(
+  offset = 0,
+  timezone = GT_TIMEZONE
+) {
+  return getGTDisplayDate(offset, timezone)
+    .replace(
+      /^\d+/,
+      value => getOrdinal(Number(value))
+    )
+    .toUpperCase();
 }
 
-function getNextReset() {
-  const currentDate = getGTDate();
+function parseCalendarTime(value, timezone) {
+  const match = String(value).match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/
+  );
 
-  let low = Date.now();
-  let high = low + 27 * 60 * 60 * 1000;
-
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  });
-
-  function formatDate(timestamp) {
-    const parts = formatter.formatToParts(
-      new Date(timestamp)
-    );
-
-    return ["year", "month", "day"]
-      .map(type =>
-        parts.find(p => p.type === type).value
-      )
-      .join("-");
+  if (!match) {
+    throw new Error(`Invalid calendar date: ${value}`);
   }
 
-  while (high - low > 1000) {
-    const middle = Math.floor((low + high) / 2);
+  const target = Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4] || 0),
+    Number(match[5] || 0),
+    Number(match[6] || 0)
+  );
 
-    if (formatDate(middle) === currentDate) {
-      low = middle;
-    } else {
-      high = middle;
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  });
+
+  let result = target;
+
+  for (let i = 0; i < 5; i++) {
+    const parts = Object.fromEntries(
+      formatter.formatToParts(new Date(result))
+        .map(part => [part.type, part.value])
+    );
+
+    const local = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second)
+    );
+
+    const difference = target - local;
+
+    result += difference;
+
+    if (!difference) {
+      return result;
     }
   }
 
-  return Math.ceil(high / 1000);
+  throw new Error(`Unable to resolve date: ${value}`);
+}
+
+function getNextReset() {
+  return Math.floor(
+    parseCalendarTime(
+      getGTDate(1),
+      GT_TIMEZONE
+    ) / 1000
+  );
+}
+
+function parseDuration(value = "1d") {
+  const units = {
+    d: 86400000,
+    h: 3600000,
+    m: 60000,
+    s: 1000
+  };
+
+  const input = String(value)
+    .trim()
+    .toLowerCase();
+
+  if (!/^(?:\d+(?:\.\d+)?\s*[dhms]\s*)+$/.test(input)) {
+    return 0;
+  }
+
+  let total = 0;
+
+  for (const match of input.matchAll(
+    /(\d+(?:\.\d+)?)\s*([dhms])/g
+  )) {
+    total += Number(match[1]) * units[match[2]];
+  }
+
+  return total;
+}
+
+function formatEventDuration(milliseconds) {
+  let minutes = Math.max(
+    0,
+    Math.floor(milliseconds / 60000)
+  );
+
+  const days = Math.floor(minutes / 1440);
+
+  minutes %= 1440;
+
+  const hours = Math.floor(minutes / 60);
+
+  minutes %= 60;
+
+  const parts = [];
+
+  if (days) {
+    parts.push(
+      `${days} day${days !== 1 ? "s" : ""}`
+    );
+  }
+
+  if (hours) {
+    parts.push(
+      `${hours} hour${hours !== 1 ? "s" : ""}`
+    );
+  }
+
+  if (minutes) {
+    parts.push(
+      `${minutes} min${minutes !== 1 ? "s" : ""}`
+    );
+  }
+
+  return parts.slice(0, 2).join(" ") ||
+    "less than a minute";
+}
+
+function getEventStatus(start, end) {
+  const now = Date.now();
+
+  if (now < start) {
+    return `Starts in ${formatEventDuration(start - now)}`;
+  }
+
+  if (now < end) {
+    return `Live • ends in ${formatEventDuration(end - now)}`;
+  }
+
+  return `Ended ${formatEventDuration(now - end)} ago`;
 }
 
 async function fetchHTML(url) {
@@ -155,8 +266,7 @@ async function fetchHTML(url) {
 }
 
 async function getCached(key, loader) {
-  const date = getGTDate();
-  const cacheKey = `${key}:${date}`;
+  const cacheKey = `${key}:${getGTDate()}`;
   const existing = cache.get(cacheKey);
 
   if (
@@ -172,10 +282,6 @@ async function getCached(key, loader) {
 
   const request = (async () => {
     const data = await loader();
-
-    if (date !== getGTDate()) {
-      throw new Error("Growtopia date changed.");
-    }
 
     cache.set(cacheKey, {
       data,
@@ -249,7 +355,9 @@ async function fetchDailyQuest() {
 
       if (cells.length < 2) return;
 
-      const name = cleanText(cells.eq(0).text());
+      const name = cleanText(
+        cells.eq(0).text()
+      );
 
       const amount = Number(
         cleanText(cells.eq(1).text())
@@ -289,15 +397,6 @@ async function fetchDailyQuest() {
   };
 }
 
-function normalizeCalendarText(text) {
-  return cleanText(text)
-    .toLowerCase()
-    .replace(
-      /(\d+)(st|nd|rd|th)\b/g,
-      "$1"
-    );
-}
-
 function resolveImageURL(value) {
   if (!value) return null;
 
@@ -325,179 +424,302 @@ function resolveImageURL(value) {
   }
 }
 
-function extractEventStatus(text) {
-  const value = cleanText(text);
+function normalizeSpriteName(value) {
+  return String(value || "")
+    .replace(/^File:/i, "")
+    .replace(/ /g, "_")
+    .toLowerCase();
+}
 
-  const patterns = [
-    /Live\s*[•·–—-]?\s*ends in\s*[^|]+/i,
-    /Ended\s+[^|]+?\s+ago/i,
-    /Starts in\s*[^|]+/i,
-    /Upcoming/i,
-    /All day/i,
-    /Tomorrow/i
+async function resolveCalendarSprites(items) {
+  const names = [...new Set(
+    items.map(item => item.sprite).filter(Boolean)
+  )];
+
+  const sprites = new Map();
+
+  if (!names.length) {
+    return sprites;
+  }
+
+  const endpoints = [
+    "/api.php",
+    "/w/api.php"
   ];
 
-  for (const pattern of patterns) {
-    const match = value.match(pattern);
-
-    if (match) {
-      return cleanText(match[0]).slice(0, 100);
-    }
-  }
-
-  return "";
-}
-
-function parseEventRow($, element) {
-  const row = $(element);
-  const text = cleanText(row.text());
-
-  if (!text || text.length > 500) {
-    return null;
-  }
-
-  const link = row.find("a").filter((_, item) => {
-    return cleanText($(item).text()).length > 0;
-  }).first();
-
-  const image = row.find("img").first();
-
-  let name = cleanText(link.text());
-
-  if (!name) {
-    name = cleanText(image.attr("alt"));
-  }
-
-  const status = extractEventStatus(text);
-
-  if (!name && status) {
-    name = cleanText(
-      text.replace(status, "")
-    );
-  }
-
-  if (
-    !name ||
-    name.length > 100 ||
-    /^(today|tomorrow|yesterday)$/i.test(name)
-  ) {
-    return null;
-  }
-
-  if (
-    !status &&
-    !image.length &&
-    !link.length
-  ) {
-    return null;
-  }
-
-  return {
-    name,
-    status,
-    image: resolveImageURL(
-      image.attr("data-src") ||
-      image.attr("src")
-    )
-  };
-}
-
-function findCalendarSection($, offset) {
-  const expected = normalizeCalendarText(
-    getGTDisplayDate(offset)
-  );
-
-  const candidates = $("*").filter((_, element) => {
-    const node = $(element);
-    const text = normalizeCalendarText(node.text());
-
-    return (
-      text.length < 100 &&
-      text.includes(expected) &&
-      !node.children().toArray().some(child =>
-        normalizeCalendarText(
-          $(child).text()
-        ).includes(expected)
-      )
-    );
-  }).toArray();
-
-  for (const candidate of candidates) {
-    let section = $(candidate);
-
-    for (let depth = 0; depth < 7; depth++) {
-      if (!section.length) break;
-
-      const text = normalizeCalendarText(
-        section.text()
+  for (const endpoint of endpoints) {
+    try {
+      const url = new URL(
+        endpoint,
+        EVENT_URL
       );
 
-      const dateMatches = text.match(
-        /\b\d{1,2}\s+[a-z]+\s+\d{4}\b/g
-      ) || [];
+      url.searchParams.set("action", "query");
+      url.searchParams.set("format", "json");
+      url.searchParams.set("prop", "imageinfo");
+      url.searchParams.set("iiprop", "url");
 
-      const dates = [...new Set(dateMatches)];
+      url.searchParams.set(
+        "titles",
+        names.map(name => `File:${name}`).join("|")
+      );
 
-      if (
-        dates.some(date => date !== expected)
-      ) {
-        break;
-      }
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          "User-Agent": "GrowBuddy/1.0 Quest Tracker",
+          "Accept": "application/json"
+        }
+      });
 
-      const rows = section.find("li");
+      if (!response.ok) continue;
 
-      if (rows.length) {
-        const events = [];
-        const seen = new Set();
+      const data = await response.json();
 
-        rows.each((_, row) => {
-          const event = parseEventRow($, row);
+      for (const page of Object.values(
+        data.query?.pages || {}
+      )) {
+        const name = normalizeSpriteName(
+          page.title
+        );
 
-          if (!event) return;
+        const image = resolveImageURL(
+          page.imageinfo?.[0]?.url
+        );
 
-          const key = event.name.toLowerCase();
-
-          if (seen.has(key)) return;
-
-          seen.add(key);
-          events.push(event);
-        });
-
-        if (events.length) {
-          return events;
+        if (name && image) {
+          sprites.set(name, image);
         }
       }
 
-      section = section.parent();
+      if (sprites.size) break;
+
+    } catch (error) {
+      console.warn(
+        "[QUEST SPRITE API]",
+        endpoint,
+        error.message
+      );
     }
   }
 
-  return null;
+  console.log(
+    `[QUEST] Resolved ${sprites.size}/${names.length} sprites`
+  );
+
+  return sprites;
+}
+
+function collectCalendarEvents(
+  items,
+  offset,
+  timezone,
+  sprites
+) {
+  const dayStart = parseCalendarTime(
+    getGTDate(offset, timezone),
+    timezone
+  );
+
+  const dayEnd = parseCalendarTime(
+    getGTDate(offset + 1, timezone),
+    timezone
+  );
+
+  const events = [];
+  const seen = new Set();
+
+  for (const item of items) {
+    if (!item.date || !item.title) {
+      continue;
+    }
+
+    try {
+      const firstStart = parseCalendarTime(
+        item.date,
+        timezone
+      );
+
+      const duration = parseDuration(
+        item.duration || "1d"
+      );
+
+      const recurrence = item.every
+        ? parseDuration(item.every)
+        : 0;
+
+      if (!duration) {
+        console.warn(
+          "[QUEST INVALID DURATION]",
+          item.title
+        );
+
+        continue;
+      }
+
+      if (item.every && !recurrence) {
+        console.warn(
+          "[QUEST INVALID RECURRENCE]",
+          item.title
+        );
+
+        continue;
+      }
+
+      function addEvent(start) {
+        const end = start + duration;
+
+        const visible =
+          item.placement === "start-day"
+            ? start >= dayStart && start < dayEnd
+            : start < dayEnd && end > dayStart;
+
+        if (!visible) return;
+
+        const id = `${item.id || item.title}:${start}`;
+
+        if (seen.has(id)) return;
+
+        seen.add(id);
+
+        const spriteName = normalizeSpriteName(
+          item.sprite
+        );
+
+        events.push({
+          id,
+          name: item.title,
+          sprite: item.sprite || null,
+          image: sprites.get(spriteName) || null,
+          start,
+          end
+        });
+      }
+
+      if (recurrence > 0) {
+        const firstIndex = Math.max(
+          0,
+          Math.floor(
+            (dayStart - duration - firstStart) /
+            recurrence
+          )
+        );
+
+        for (
+          let index = firstIndex;
+          index < firstIndex + 1000;
+          index++
+        ) {
+          const start =
+            firstStart + index * recurrence;
+
+          if (start >= dayEnd) break;
+
+          addEvent(start);
+        }
+
+      } else {
+        addEvent(firstStart);
+      }
+
+    } catch (error) {
+      console.error(
+        "[QUEST EVENT]",
+        item.title,
+        error.message
+      );
+    }
+  }
+
+  return events;
+}
+
+function sortEvents(events) {
+  const now = Date.now();
+
+  function priority(event) {
+    if (
+      now >= event.start &&
+      now < event.end
+    ) {
+      return 0;
+    }
+
+    if (now < event.start) {
+      return 1;
+    }
+
+    return 2;
+  }
+
+  return [...events].sort(
+    (a, b) =>
+      priority(a) - priority(b) ||
+      a.start - b.start
+  );
 }
 
 async function fetchCalendar() {
   const html = await fetchHTML(EVENT_URL);
   const $ = cheerio.load(html);
 
-  $("script, style, noscript").remove();
+  const raw = $(".gtw-cal__data")
+    .first()
+    .text()
+    .trim();
 
-  const today = findCalendarSection($, 0);
-  const tomorrow = findCalendarSection($, 1);
-
-  if (!today && !tomorrow) {
+  if (!raw) {
     throw new Error(
-      "Unable to locate dated calendar sections."
+      "Calendar JSON was not found."
     );
   }
 
+  const data = JSON.parse(raw);
+
+  if (
+    !Array.isArray(data.items) ||
+    !data.items.length
+  ) {
+    throw new Error(
+      "Invalid calendar JSON structure."
+    );
+  }
+
+  const timezone = data.timezone ||
+    GT_TIMEZONE;
+
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone
+  });
+
+  console.log(
+    `[QUEST] Loaded ${data.items.length} calendar definitions`
+  );
+
+  console.log(
+    `[QUEST] Calendar timezone: ${timezone}`
+  );
+
+  const sprites = await resolveCalendarSprites(
+    data.items
+  );
+
   return {
-    today,
-    tomorrow,
+    items: data.items,
+    timezone,
+    sprites,
     updatedAt: Date.now()
   };
 }
 
-function roundedRect(ctx, x, y, width, height, radius) {
+function roundedRect(
+  ctx,
+  x,
+  y,
+  width,
+  height,
+  radius
+) {
   const r = Math.min(
     radius,
     width / 2,
@@ -505,18 +727,50 @@ function roundedRect(ctx, x, y, width, height, radius) {
   );
 
   ctx.beginPath();
+
   ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
+
+  ctx.arcTo(
+    x + width,
+    y,
+    x + width,
+    y + height,
+    r
+  );
+
+  ctx.arcTo(
+    x + width,
+    y + height,
+    x,
+    y + height,
+    r
+  );
+
+  ctx.arcTo(
+    x,
+    y + height,
+    x,
+    y,
+    r
+  );
+
+  ctx.arcTo(
+    x,
+    y,
+    x + width,
+    y,
+    r
+  );
+
   ctx.closePath();
 }
 
 function fitText(ctx, text, maxWidth) {
   let value = String(text || "");
 
-  if (ctx.measureText(value).width <= maxWidth) {
+  if (
+    ctx.measureText(value).width <= maxWidth
+  ) {
     return value;
   }
 
@@ -531,7 +785,18 @@ function fitText(ctx, text, maxWidth) {
 }
 
 async function loadEventIcon(url) {
-  if (!url) return null;
+  const safeURL = resolveImageURL(url);
+
+  if (!safeURL) return null;
+
+  const existing = iconCache.get(safeURL);
+
+  if (
+    existing &&
+    Date.now() - existing.timestamp < 3600000
+  ) {
+    return existing.image;
+  }
 
   const controller = new AbortController();
 
@@ -541,9 +806,12 @@ async function loadEventIcon(url) {
   );
 
   try {
-    const response = await fetch(url, {
+    const response = await fetch(safeURL, {
       signal: controller.signal,
-      redirect: "error"
+      redirect: "error",
+      headers: {
+        "User-Agent": "GrowBuddy/1.0 Quest Tracker"
+      }
     });
 
     if (!response.ok) return null;
@@ -577,11 +845,36 @@ async function loadEventIcon(url) {
       chunks.push(Buffer.from(value));
     }
 
-    return await loadImage(
+    const image = await loadImage(
       Buffer.concat(chunks)
     );
 
-  } catch {
+    if (
+      image.width > 1024 ||
+      image.height > 1024
+    ) {
+      return null;
+    }
+
+    if (iconCache.size >= 50) {
+      iconCache.delete(
+        iconCache.keys().next().value
+      );
+    }
+
+    iconCache.set(safeURL, {
+      image,
+      timestamp: Date.now()
+    });
+
+    return image;
+
+  } catch (error) {
+    console.warn(
+      "[QUEST ICON]",
+      error.message
+    );
+
     return null;
 
   } finally {
@@ -589,21 +882,27 @@ async function loadEventIcon(url) {
   }
 }
 
-async function renderCalendar(events, offset) {
-  const visibleEvents = events.slice(0, 12);
+async function renderCalendar(
+  events,
+  offset,
+  timezone
+) {
+  const visibleEvents = sortEvents(events);
 
-  const width = 1100;
-  const rowHeight = 78;
+  const width = 1200;
+  const rowHeight = 86;
 
   const height =
-    105 +
-    visibleEvents.length * rowHeight +
-    30;
+    110 +
+    Math.max(visibleEvents.length, 1) *
+      rowHeight +
+    24;
 
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
 
   ctx.imageSmoothingEnabled = false;
+  ctx.textBaseline = "middle";
 
   roundedRect(
     ctx,
@@ -611,7 +910,7 @@ async function renderCalendar(events, offset) {
     0,
     width,
     height,
-    22
+    24
   );
 
   ctx.fillStyle = "#10363D";
@@ -620,12 +919,47 @@ async function renderCalendar(events, offset) {
   ctx.save();
   ctx.clip();
 
-  ctx.fillStyle = "rgba(255,255,255,0.025)";
+  const gradient = ctx.createLinearGradient(
+    0,
+    0,
+    width,
+    height
+  );
 
-  for (let y = 18; y < height; y += 32) {
-    for (let x = 18; x < width; x += 32) {
+  gradient.addColorStop(0, "#123E46");
+  gradient.addColorStop(1, "#0C3037");
+
+  ctx.fillStyle = gradient;
+
+  ctx.fillRect(
+    0,
+    0,
+    width,
+    height
+  );
+
+  ctx.fillStyle = "rgba(255,255,255,0.035)";
+
+  for (
+    let y = 18;
+    y < height;
+    y += 32
+  ) {
+    for (
+      let x = 18;
+      x < width;
+      x += 32
+    ) {
       ctx.beginPath();
-      ctx.arc(x, y, 3, 0, Math.PI * 2);
+
+      ctx.arc(
+        x,
+        y,
+        3,
+        0,
+        Math.PI * 2
+      );
+
       ctx.fill();
     }
   }
@@ -641,34 +975,33 @@ async function renderCalendar(events, offset) {
     2,
     width - 4,
     height - 4,
-    22
+    24
   );
 
   ctx.stroke();
 
-  ctx.font = "bold 29px sans-serif";
+  ctx.font = "bold 30px sans-serif";
   ctx.fillStyle = "#DCE8F2";
-  ctx.textBaseline = "middle";
 
   ctx.fillText(
-    getCalendarDate(offset),
-    30,
-    45
+    getCalendarDate(offset, timezone),
+    28,
+    43
   );
 
   const dayLabel = offset === 0
     ? "Today"
     : "Tomorrow";
 
-  ctx.font = "bold 23px sans-serif";
+  ctx.font = "bold 24px sans-serif";
 
   const badgeWidth =
-    ctx.measureText(dayLabel).width + 36;
+    ctx.measureText(dayLabel).width + 38;
 
   roundedRect(
     ctx,
-    width - badgeWidth - 24,
-    20,
+    width - badgeWidth - 22,
+    19,
     badgeWidth,
     48,
     24
@@ -681,32 +1014,65 @@ async function renderCalendar(events, offset) {
 
   ctx.fillText(
     dayLabel,
-    width - badgeWidth - 6,
-    44
+    width - badgeWidth - 3,
+    43
   );
 
-  const icons = await Promise.all(
-    visibleEvents.map(event =>
-      loadEventIcon(event.image)
-    )
-  );
+  if (!visibleEvents.length) {
+    ctx.font = "bold 28px sans-serif";
+    ctx.fillStyle = "#C4DCE4";
+
+    ctx.fillText(
+      "No events listed for this date.",
+      30,
+      140
+    );
+
+    return canvas.toBuffer("image/png");
+  }
+
+  const icons = [];
+
+  for (
+    let i = 0;
+    i < visibleEvents.length;
+    i += 4
+  ) {
+    const batch = await Promise.all(
+      visibleEvents
+        .slice(i, i + 4)
+        .map(event => loadEventIcon(event.image))
+    );
+
+    icons.push(...batch);
+  }
 
   visibleEvents.forEach((event, index) => {
-    const y = 100 + index * rowHeight;
+    const y = 94 + index * rowHeight;
+    const centerY = y + 39;
+
     const icon = icons[index];
 
     ctx.fillStyle = "#EAF4F8";
 
     ctx.beginPath();
-    ctx.arc(32, y + 32, 5, 0, Math.PI * 2);
+
+    ctx.arc(
+      30,
+      centerY,
+      5,
+      0,
+      Math.PI * 2
+    );
+
     ctx.fill();
 
-    let nameX = 55;
+    let nameX = 56;
 
     if (icon) {
       const scale = Math.min(
-        58 / icon.width,
-        58 / icon.height
+        64 / icon.width,
+        64 / icon.height
       );
 
       const iconWidth = icon.width * scale;
@@ -714,46 +1080,53 @@ async function renderCalendar(events, offset) {
 
       ctx.drawImage(
         icon,
-        55 + (58 - iconWidth) / 2,
-        y + (64 - iconHeight) / 2,
+        53 + (64 - iconWidth) / 2,
+        centerY - iconHeight / 2,
         iconWidth,
         iconHeight
       );
 
-      nameX = 130;
+      nameX = 136;
     }
 
-    const status = event.status || (
-      offset === 1
-        ? "Scheduled"
-        : "Listed"
+    const status = getEventStatus(
+      event.start,
+      event.end
     );
 
-    ctx.font = "bold 21px sans-serif";
+    ctx.font = "bold 27px sans-serif";
+
+    const name = fitText(
+      ctx,
+      event.name,
+      490
+    );
+
+    const nameWidth =
+      ctx.measureText(name).width;
+
+    ctx.fillStyle = "#8CD4E0";
+
+    ctx.fillText(
+      name,
+      nameX,
+      centerY
+    );
+
+    ctx.font = "bold 22px sans-serif";
 
     const statusText = fitText(
       ctx,
       status,
-      420
+      460
     );
 
     const statusWidth =
-      ctx.measureText(statusText).width + 30;
+      ctx.measureText(statusText).width + 34;
 
-    const statusX =
-      width - statusWidth - 28;
-
-    ctx.font = "bold 27px sans-serif";
-    ctx.fillStyle = "#8CD4E0";
-
-    ctx.fillText(
-      fitText(
-        ctx,
-        event.name,
-        statusX - nameX - 20
-      ),
-      nameX,
-      y + 32
+    const statusX = Math.min(
+      nameX + nameWidth + 22,
+      width - statusWidth - 26
     );
 
     let background = "#D8E9F4";
@@ -766,27 +1139,31 @@ async function renderCalendar(events, offset) {
     } else if (/^ended/i.test(status)) {
       background = "#FFDCE2";
       foreground = "#9A2530";
+
+    } else if (/^starts/i.test(status)) {
+      background = "#D8E9F4";
+      foreground = "#24536D";
     }
 
     roundedRect(
       ctx,
       statusX,
-      y + 10,
+      centerY - 24,
       statusWidth,
-      44,
-      22
+      48,
+      24
     );
 
     ctx.fillStyle = background;
     ctx.fill();
 
-    ctx.font = "bold 21px sans-serif";
     ctx.fillStyle = foreground;
+    ctx.font = "bold 22px sans-serif";
 
     ctx.fillText(
       statusText,
-      statusX + 15,
-      y + 32
+      statusX + 17,
+      centerY
     );
   });
 
@@ -798,23 +1175,23 @@ function buildMenu(selected) {
     .addComponents(
       new StringSelectMenuBuilder()
         .setCustomId("quest:select")
-        .setPlaceholder("Select a quest or event category")
+        .setPlaceholder("Select a category")
         .addOptions(
           {
             label: "Daily Quest",
-            description: "Today's required items and rewards",
+            description: "Required items and rewards",
             value: "daily",
             default: selected === "daily"
           },
           {
             label: "Today's Events",
-            description: "Current Growtopia event calendar",
+            description: "Current Growtopia events",
             value: "today",
             default: selected === "today"
           },
           {
             label: "Tomorrow's Events",
-            description: "Upcoming events for the next day",
+            description: "Upcoming Growtopia events",
             value: "tomorrow",
             default: selected === "tomorrow"
           }
@@ -822,7 +1199,12 @@ function buildMenu(selected) {
     );
 }
 
-function baseEmbed(interaction, title, offset = 0) {
+function baseEmbed(
+  interaction,
+  title,
+  offset = 0,
+  timezone = GT_TIMEZONE
+) {
   return new EmbedBuilder()
     .setColor("#57F287")
     .setTitle(`GrowBuddy | ${title}`)
@@ -832,11 +1214,25 @@ function baseEmbed(interaction, title, offset = 0) {
       })
     )
     .setDescription(
-      `**${getGTDisplayDate(offset)}** • Growtopia Time`
+      `**${getGTDisplayDate(offset, timezone)}** • Growtopia Time`
     )
     .setFooter({
       text: "GrowBuddy • Quest & Event Tracker"
     });
+}
+
+function createPayload(
+  embed,
+  page,
+  files = []
+) {
+  return {
+    content: null,
+    embeds: [embed],
+    components: [buildMenu(page)],
+    attachments: [],
+    files
+  };
 }
 
 async function buildDailyPage(interaction) {
@@ -850,6 +1246,13 @@ async function buildDailyPage(interaction) {
       "daily",
       fetchDailyQuest
     );
+
+    if (
+      data.date.toLowerCase() !==
+      getGTDisplayDate().toLowerCase()
+    ) {
+      throw new Error("Cached quest is outdated.");
+    }
 
     const items = data.items.map(item =>
       `**${item.amount.toLocaleString("en-US")}×** ${item.name}`
@@ -894,26 +1297,29 @@ async function buildDailyPage(interaction) {
 
     embed.addFields({
       name: "Daily Quest",
-      value: "Today's quest data is currently unavailable."
+      value:
+        "Today's quest data is currently unavailable.\n" +
+        `[View Daily Quest](${DAILY_URL})`
     });
   }
 
-  return {
-    embeds: [embed],
-    components: [buildMenu("daily")],
-    attachments: [],
-    files: []
-  };
+  return createPayload(
+    embed,
+    "daily"
+  );
 }
 
-async function buildEventPage(interaction, page) {
+async function buildEventPage(
+  interaction,
+  page
+) {
   const offset = page === "tomorrow" ? 1 : 0;
 
   const title = offset === 1
     ? "Tomorrow's Events"
     : "Today's Events";
 
-  const embed = baseEmbed(
+  let embed = baseEmbed(
     interaction,
     title,
     offset
@@ -925,19 +1331,28 @@ async function buildEventPage(interaction, page) {
       fetchCalendar
     );
 
-    const events = offset === 1
-      ? calendar.tomorrow
-      : calendar.today;
+    embed = baseEmbed(
+      interaction,
+      title,
+      offset,
+      calendar.timezone
+    );
 
-    if (!events || !events.length) {
-      throw new Error(
-        "No verified calendar entries for this date."
-      );
-    }
+    const events = collectCalendarEvents(
+      calendar.items,
+      offset,
+      calendar.timezone,
+      calendar.sprites
+    );
+
+    console.log(
+      `[QUEST] ${page}: ${events.length} events`
+    );
 
     const buffer = await renderCalendar(
       events,
-      offset
+      offset,
+      calendar.timezone
     );
 
     const filename = offset === 1
@@ -959,38 +1374,38 @@ async function buildEventPage(interaction, page) {
       text: "GrowBuddy • Source: Growtopia Wiki"
     });
 
-    embed.setTimestamp(calendar.updatedAt);
+    embed.setTimestamp();
 
-    return {
-      embeds: [embed],
-      components: [buildMenu(page)],
-      attachments: [],
-      files: [attachment]
-    };
+    return createPayload(
+      embed,
+      page,
+      [attachment]
+    );
 
   } catch (error) {
     console.error(
       "[QUEST CALENDAR]",
-      error.message
+      error.stack || error.message
     );
 
     embed.addFields({
       name: "Event Calendar",
       value:
-        "Unable to verify events for this date.\n" +
+        "Unable to retrieve the event calendar.\n" +
         `[View Growtopia Calendar](${EVENT_URL})`
     });
 
-    return {
-      embeds: [embed],
-      components: [buildMenu(page)],
-      attachments: [],
-      files: []
-    };
+    return createPayload(
+      embed,
+      page
+    );
   }
 }
 
-async function buildPage(interaction, page) {
+async function buildPage(
+  interaction,
+  page
+) {
   if (
     page === "today" ||
     page === "tomorrow"
@@ -1001,7 +1416,9 @@ async function buildPage(interaction, page) {
     );
   }
 
-  return await buildDailyPage(interaction);
+  return await buildDailyPage(
+    interaction
+  );
 }
 
 async function execute(interaction) {
@@ -1013,7 +1430,9 @@ async function execute(interaction) {
       "daily"
     );
 
-    return await interaction.editReply(payload);
+    return await interaction.editReply(
+      payload
+    );
 
   } catch (error) {
     console.error(
@@ -1032,8 +1451,8 @@ async function execute(interaction) {
 
 async function handleButton(interaction) {
   if (
-    interaction.customId !== "quest:select" ||
-    !interaction.isStringSelectMenu()
+    !interaction.isStringSelectMenu() ||
+    interaction.customId !== "quest:select"
   ) {
     return;
   }
@@ -1054,7 +1473,9 @@ async function handleButton(interaction) {
       page
     );
 
-    return await interaction.editReply(payload);
+    return await interaction.editReply(
+      payload
+    );
 
   } catch (error) {
     console.error(
