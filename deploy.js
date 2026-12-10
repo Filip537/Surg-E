@@ -23,6 +23,10 @@ const maladies = [
 
 const commands = [
     new SlashCommandBuilder()
+    .setName("quest")
+    .setDescription("View current Growtopia quests and events")
+    .setDMPermission(false),
+    new SlashCommandBuilder()
     .setName("randomset")
     .setDescription("Generate a random Growtopia clothing set")
     .setDMPermission(false),
