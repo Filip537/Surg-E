@@ -22,6 +22,16 @@ const maladies = [
 ];
 
 const commands = [
+  new SlashCommandBuilder()
+  .setName("price")
+  .setDescription("Check Growtopia item prices and market history")
+  .addStringOption(option =>
+    option
+      .setName("item")
+      .setDescription("Search for a Growtopia item")
+      .setRequired(true)
+      .setAutocomplete(true)
+  ),
     new SlashCommandBuilder()
     .setName("quest")
     .setDescription("View current Growtopia quests and events")
