@@ -7,10 +7,7 @@ const {
   ActivityType,
   Partials,
   EmbedBuilder,
-  PermissionFlagsBits,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle
+  PermissionFlagsBits
 } = require("discord.js");
 
 const surgery = require("./feature/surgery.js");
@@ -34,176 +31,58 @@ const client = new Client({
   ]
 });
 
-function buildHelpPage(page, userId) {
+function buildHelpMenu() {
   const embed = new EmbedBuilder()
     .setColor("#57F287")
-    .setThumbnail(
-      client.user.displayAvatarURL({ size: 256 })
-    );
-
-  if (page === "intro") {
-    embed
-      .setTitle("GrowBuddy | Introduction")
-      .setDescription(
-        "**Welcome to GrowBuddy!**\n\n" +
-        "Your free and interactive Growtopia practice companion. Explore game mechanics, improve your skills and challenge yourself without wasting in-game resources."
-      )
-      .addFields(
-        {
-          name: "About GrowBuddy",
-          value: "An interactive Growtopia simulator designed for beginners and experienced players."
-        },
-        {
-          name: "Our Purpose",
-          value: "Make practicing Growtopia mechanics easier, more accessible and entertaining."
-        },
-        {
-          name: "Future Development",
-          value: "More simulations, challenges and interactive features are coming in future updates."
-        }
-      );
-  }
-
-  if (page === "commands") {
-    embed
-      .setTitle("GrowBuddy | Commands")
-      .setDescription("Explore all available commands.")
-      .addFields(
-        {
-          name: "Surgery Commands",
-          value:
-            "**/surgery** — Perform surgery.\n" +
-            "**/surgery malady:** — Practice original maladies.\n" +
-            "**/surgery customs:** — Practice custom maladies.\n" +
-            "**/train-e** — Guided surgery training.\n" +
-            "**/surgguide** — View treatment guides."
-        },
-        {
-          name: "Crime Commands",
-          value:
-            "**/crime** — Fight criminals.\n" +
-            "**/crime criminal:** — Select a criminal."
-        },
-        {
-          name: "Malady Commands",
-          value:
-            "**/malady** — Scan a member.\n" +
-            "**/displaymaladies** — View active maladies."
-        },
-        {
-          name: "Administrator Commands",
-          value:
-            "**/setmalady** — Assign a malady.\n" +
-            "**/cure** — Cure a member.\n" +
-            "**/surgery channel:** — Post a surgery challenge.\n" +
-            "**!startevent** — Host a community event.\n" +
-            "**!endevent** — End an active event."
-        },
-        {
-          name: "Farming Commands",
-          value:
-            "**/break amount: itemname:** — Calculate block-breaking rewards.\n" +
-            "**/harvest amount: itemname:** — Calculate tree-harvesting rewards."
-        },
-        {
-          name: "General Commands",
-          value:
-            "**/renderworld** — View a rendered Growtopia world.\n" +
-            "**/status** — View Growtopia server statistics.\n" +
-            "**/randomset** — Generate a random Growtopia outfit.\n" +
-            "**/help** — Display this menu."
-        }
-      );
-  }
-
-  if (page === "features") {
-    embed
-      .setTitle("GrowBuddy | Features")
-      .setDescription("Discover everything GrowBuddy offers.")
-      .addFields(
-        {
-          name: "Surgery Simulator",
-          value: "Perform interactive surgeries using surgical tools and realistic game-inspired mechanics."
-        },
-        {
-          name: "Guided Training",
-          value: "Improve your surgery skills with step-by-step instructions."
-        },
-        {
-          name: "Custom Maladies",
-          value: "Explore unique diagnoses with challenging treatment procedures."
-        },
-        {
-          name: "Crime Simulator",
-          value: "Battle criminals using superpower cards and strategic decisions."
-        },
-        {
-          name: "Community Events",
-          value: "Participate in interactive surgery challenges hosted by server administrators."
-        },
-        {
-          name: "Malady System",
-          value: "Diagnose and treat server members with active maladies."
-        },
-        {
-          name: "Unlimited Practice",
-          value: "Practice freely without spending in-game resources."
-        },
-        {
-          name: "Multi-Server Support",
-          value: "Enjoy GrowBuddy across different Discord communities."
-        },
-        {
-          name: "World Renderer",
-          value: "View rendered Growtopia worlds directly in Discord."
-        },
-        {
-          name: "Live Server Statistics",
-          value: "Track online players, server status, World of the Day and Growtopia time."
-        },
-        {
-          name: "Farming Calculator",
-          value: "Calculate estimated block, seed, gem, essence and XP rewards from breaking blocks and harvesting trees."
-        },
-        {
-          name: "Random Set Generator",
-          value: "Discover random Growtopia outfits using clothing items from the item database."
-        }
-      );
-  }
-
-  const pages = [
-    { id: "intro", label: "Introduction" },
-    { id: "commands", label: "Commands" },
-    { id: "features", label: "Features" }
-  ];
-
-  const pageNumber =
-    pages.findIndex(item => item.id === page) + 1;
-
-  embed.setFooter({
-    text: `GrowBuddy • Page ${pageNumber}/3`,
-    iconURL: client.user.displayAvatarURL()
-  });
-
-  const row = new ActionRowBuilder()
-    .addComponents(
-      pages.map(item =>
-        new ButtonBuilder()
-          .setCustomId(`help:${userId}:${item.id}`)
-          .setLabel(item.label)
-          .setStyle(
-            page === item.id
-              ? ButtonStyle.Primary
-              : ButtonStyle.Secondary
-          )
-          .setDisabled(page === item.id)
-      )
-    );
+    .setAuthor({
+      name: "GrowBuddy - Help Menu",
+      iconURL: client.user.displayAvatarURL()
+    })
+    .setDescription([
+      "Your free Growtopia simulator and utility companion.",
+      "",
+      "**__Command List__**",
+      "",
+      "**Information**",
+      "`/help`: Display all available commands.",
+      "",
+      "**General**",
+      "`/status`: View Growtopia server statistics.",
+      "`/renderworld`: Render a Growtopia world.",
+      "",
+      "**Calculators**",
+      "`/harvest`: Calculate tree harvesting drops.",
+      "`/break`: Calculate block breaking drops.",
+      "",
+      "**Simulators**",
+      "`/surgery`: Start the surgery simulator.",
+      "`/crime`: Start the crimefighting simulator.",
+      "`/train-e`: Practice surgery with guidance.",
+      "`/surgguide`: View surgery treatment guides.",
+      "",
+      "**Malady System**",
+      "`/malady`: Scan a member for active maladies.",
+      "`/displaymaladies`: View members with active maladies.",
+      "",
+      "**Administration**",
+      "`/setmalady`: Assign a malady to a member.",
+      "`/cure`: Cure a member's malady.",
+      "`/surgery channel:`: Post a surgery challenge.",
+      "`!startevent`: Start a community event.",
+      "`!endevent`: End an active event.",
+      "",
+      "**Coming Soon**",
+      "`/art`: Generate Growtopia pixel art.",
+      "`/provider`: Calculate provider drops.",
+      "`/xpcal`: Calculate XP required to reach a specific level."
+    ].join("\n"))
+    .setFooter({
+      text: "GrowBuddy • Growtopia Simulator & Utilities",
+      iconURL: client.user.displayAvatarURL()
+    });
 
   return {
-    embeds: [embed],
-    components: [row]
+    embeds: [embed]
   };
 }
 
@@ -216,6 +95,7 @@ client.once(Events.ClientReady, readyClient => {
 
   console.log(`${readyClient.user.tag} is online.`);
   console.log("GrowBuddy is ready.");
+  console.log(`Serving ${readyClient.guilds.cache.size} servers.`);
 
   readyClient.user.setActivity(
     "Growtopia Buddy - Use /help for commands",
@@ -227,32 +107,6 @@ client.once(Events.ClientReady, readyClient => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
-    if (
-      interaction.isButton() &&
-      interaction.customId.startsWith("help:")
-    ) {
-      const [, ownerId, page] =
-        interaction.customId.split(":");
-
-      if (interaction.user.id !== ownerId) {
-        return await interaction.reply({
-          content: "Use /help to open your own menu.",
-          ephemeral: true
-        });
-      }
-
-      if (!["intro", "commands", "features"].includes(page)) {
-        return await interaction.reply({
-          content: "Invalid help page.",
-          ephemeral: true
-        });
-      }
-
-      return await interaction.update(
-        buildHelpPage(page, ownerId)
-      );
-    }
-
     if (interaction.isAutocomplete()) {
       if (
         interaction.commandName === "break" ||
@@ -395,10 +249,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
       case "help":
         return await interaction.reply(
-          buildHelpPage(
-            "intro",
-            interaction.user.id
-          )
+          buildHelpMenu()
         );
 
       default:
