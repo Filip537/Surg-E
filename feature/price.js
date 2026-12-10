@@ -8,6 +8,7 @@ const {
 const { createCanvas } = require("canvas");
 const fs = require("fs");
 const path = require("path");
+const itemsync = require("./itemsync.js");
 
 const COLOR = "#57F287";
 
@@ -18,10 +19,7 @@ const PRICE_API =
   process.env.GT_PRICE_API ||
   "https://api.growstocks.xyz/v1/items";
 
-const DATA_DIR = path.join(
-  __dirname,
-  "../data"
-);
+const DATA_DIR = path.join(__dirname, "../data");
 
 const HISTORY_FILE = path.join(
   DATA_DIR,
@@ -32,12 +30,6 @@ const CACHE_TIME = 5 * 60 * 1000;
 const TRACK_INTERVAL = 60 * 60 * 1000;
 const MAX_HISTORY_DAYS = 90;
 const MAX_TRACKED_ITEMS = 100;
-
-const ITEM_PATHS = [
-  path.join(__dirname, "../data/items.json"),
-  path.join(__dirname, "../items.json"),
-  path.join(__dirname, "items.json")
-];
 
 const PERIODS = {
   "24h": 1,
@@ -50,9 +42,6 @@ const PERIODS = {
 const priceCache = new Map();
 const pendingRequests = new Map();
 
-let itemDatabase = [];
-let itemModified = 0;
-let itemFile = null;
 let tracker = null;
 let tracking = false;
 
@@ -67,20 +56,33 @@ function normalize(value) {
 }
 
 function formatNumber(value) {
-  return Number(value).toLocaleString(
-    "en-US",
-    {
-      maximumFractionDigits: 2
-    }
-  );
+  return Number(value).toLocaleString("en-US", {
+    maximumFractionDigits: 2
+  });
+}
+
+function formatWL(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(Number(value))
+  ) {
+    return "N/A";
+  }
+
+  return `${formatNumber(value)} WL`;
 }
 
 function formatCurrency(value) {
-  const price = Number(value);
-
-  if (!Number.isFinite(price)) {
+  if (
+    value === null ||
+    value === undefined ||
+    !Number.isFinite(Number(value))
+  ) {
     return "Unavailable";
   }
+
+  const price = Number(value);
 
   if (price >= 10000) {
     return `${formatNumber(price / 10000)} BGL`;
@@ -93,94 +95,39 @@ function formatCurrency(value) {
   return `${formatNumber(price)} WL`;
 }
 
-function formatWL(value) {
-  if (!Number.isFinite(Number(value))) {
+function signedNumber(value) {
+  if (
+    value === null ||
+    value === undefined
+  ) {
     return "N/A";
   }
 
-  return `${formatNumber(value)} WL`;
+  return `${value > 0 ? "+" : ""}${formatNumber(value)}`;
 }
 
 function loadItems() {
-  try {
-    const file = ITEM_PATHS.find(
-      file => fs.existsSync(file)
-    );
-
-    if (!file) {
-      return itemDatabase;
-    }
-
-    const modified = fs.statSync(file).mtimeMs;
-
-    if (
-      file === itemFile &&
-      modified === itemModified &&
-      itemDatabase.length
-    ) {
-      return itemDatabase;
-    }
-
-    const raw = JSON.parse(
-      fs.readFileSync(file, "utf8")
-    );
-
-    let items = [];
-
-    if (Array.isArray(raw)) {
-      items = raw;
-    } else if (Array.isArray(raw.items)) {
-      items = raw.items;
-    } else {
-      items = Object.values(
-        raw.items || raw
-      );
-    }
-
-    itemDatabase = items
-      .map(item => ({
-        id: item.id ?? item.item_id,
-        name: item.name || item.item_name
-      }))
-      .filter(item =>
-        typeof item.name === "string" &&
-        item.name.length > 0
-      );
-
-    itemFile = file;
-    itemModified = modified;
-
-    console.log(
-      `[PRICE] Loaded ${itemDatabase.length} items`
-    );
-
-  } catch (error) {
-    console.error(
-      "[PRICE ITEMS]",
-      error.message
-    );
-  }
-
-  return itemDatabase;
+  return itemsync.getItems();
 }
 
 function findItem(query) {
-  const items = loadItems();
-  const target = normalize(query);
-
-  return items.find(
-    item => normalize(item.name) === target
-  ) || null;
+  return itemsync.getItemByName(query) ||
+    loadItems().find(item =>
+      normalize(item.name) === normalize(query)
+    ) || null;
 }
 
 function searchItems(query) {
-  const items = loadItems();
   const target = normalize(query);
 
-  const results = items
-    .filter(item =>
-      normalize(item.name).includes(target)
-    )
+  const results = loadItems()
+    .filter(item => {
+      if (!item?.name) return false;
+
+      const name = normalize(item.name);
+
+      return name.includes(target);
+    })
     .sort((a, b) => {
       const aName = normalize(a.name);
       const bName = normalize(b.name);
@@ -202,19 +149,17 @@ function searchItems(query) {
   return results.filter(item => {
     const key = normalize(item.name);
 
-    if (seen.has(key)) {
-      return false;
-    }
+    if (seen.has(key)) return false;
 
     seen.add(key);
-    return true;
 
+    return true;
   }).slice(0, 25);
 }
 
 function readHistory() {
   if (!fs.existsSync(HISTORY_FILE)) {
-    return {};
+    return Object.create(null);
   }
 
   const data = JSON.parse(
@@ -226,10 +171,13 @@ function readHistory() {
     typeof data !== "object" ||
     Array.isArray(data)
   ) {
-    throw new Error("Invalid price history file");
+    throw new Error("Invalid price history file.");
   }
 
-  return data;
+  return Object.assign(
+    Object.create(null),
+    data
+  );
 }
 
 function saveHistory(data) {
@@ -237,7 +185,7 @@ function saveHistory(data) {
 
   fs.writeFileSync(
     temporary,
-    JSON.stringify(data, null, 2)
+    JSON.stringify(data)
   );
 
   fs.renameSync(
@@ -258,6 +206,8 @@ function recordPrice(itemName, price, sourceTime) {
   const key = normalize(itemName);
   const now = Date.now();
 
+  if (!key) return;
+
   if (!history[key]) {
     if (
       Object.keys(history).length >=
@@ -277,9 +227,11 @@ function recordPrice(itemName, price, sourceTime) {
 
   const entry = history[key];
 
-  entry.prices = entry.prices.filter(
-    point => point.time >= cutoff
-  );
+  entry.prices = Array.isArray(entry.prices)
+    ? entry.prices.filter(
+        point => point.time >= cutoff
+      )
+    : [];
 
   const last = entry.prices.at(-1);
 
@@ -306,7 +258,12 @@ function getHistory(itemName, period) {
     normalize(itemName)
   ];
 
-  if (!entry) return [];
+  if (
+    !entry ||
+    !Array.isArray(entry.prices)
+  ) {
+    return [];
+  }
 
   const days = PERIODS[period] || 30;
 
@@ -316,6 +273,7 @@ function getHistory(itemName, period) {
   return entry.prices
     .filter(point =>
       point.time >= cutoff &&
+      point.time <= Date.now() &&
       Number.isFinite(point.price) &&
       point.price > 0
     )
@@ -362,22 +320,30 @@ function parsePrice(value, unit = "WL") {
 function parseTimestamp(value) {
   if (!value) return null;
 
+  let timestamp;
+
   if (
     typeof value === "number" ||
     /^\d+$/.test(String(value))
   ) {
     const number = Number(value);
 
-    return number < 1000000000000
+    timestamp = number < 1000000000000
       ? number * 1000
       : number;
+  } else {
+    timestamp = Date.parse(value);
   }
 
-  const timestamp = Date.parse(value);
+  if (
+    !Number.isFinite(timestamp) ||
+    timestamp <= 0 ||
+    timestamp > Date.now() + 300000
+  ) {
+    return null;
+  }
 
-  return Number.isFinite(timestamp)
-    ? timestamp
-    : null;
+  return timestamp;
 }
 
 async function fetchJSON(url) {
@@ -392,7 +358,7 @@ async function fetchJSON(url) {
     const response = await fetch(url, {
       signal: controller.signal,
       headers: {
-        "Accept": "application/json",
+        Accept: "application/json",
         "User-Agent": "GrowBuddy/1.0"
       }
     });
@@ -419,9 +385,10 @@ function extractPriceItem(data, itemName) {
     data?.item,
     data?.items,
     data?.result,
+    data?.results,
     data?.data?.items,
     data?.data?.item,
-    data?.results
+    data?.data?.results
   ];
 
   for (const candidate of candidates) {
@@ -464,7 +431,7 @@ async function fetchMarketPrice(itemName) {
 
   if (!item) {
     throw new Error(
-      "Item not found in price source"
+      "Item not found in price source."
     );
   }
 
@@ -487,7 +454,7 @@ async function fetchMarketPrice(itemName) {
 
   if (!price) {
     throw new Error(
-      "No valid market price available"
+      "No valid market price available."
     );
   }
 
@@ -611,6 +578,7 @@ function calculateStats(history) {
 
   return {
     low: Math.min(...prices),
+
     high: Math.max(...prices),
 
     average:
@@ -623,12 +591,6 @@ function calculateStats(history) {
     percent,
     trend
   };
-}
-
-function signedNumber(value) {
-  if (value === null) return "N/A";
-
-  return `${value > 0 ? "+" : ""}${formatNumber(value)}`;
 }
 
 function roundedRect(
@@ -646,26 +608,39 @@ function roundedRect(
   );
 
   ctx.beginPath();
+
   ctx.moveTo(x + r, y);
 
   ctx.arcTo(
-    x + width, y,
-    x + width, y + height, r
+    x + width,
+    y,
+    x + width,
+    y + height,
+    r
   );
 
   ctx.arcTo(
-    x + width, y + height,
-    x, y + height, r
+    x + width,
+    y + height,
+    x,
+    y + height,
+    r
   );
 
   ctx.arcTo(
-    x, y + height,
-    x, y, r
+    x,
+    y + height,
+    x,
+    y,
+    r
   );
 
   ctx.arcTo(
-    x, y,
-    x + width, y, r
+    x,
+    y,
+    x + width,
+    y,
+    r
   );
 
   ctx.closePath();
@@ -773,7 +748,7 @@ function drawGraph(
   ctx.font = "bold 25px sans-serif";
 
   ctx.fillText(
-    "PRICE HISTORY",
+    "PRICE HISTORY (WL)",
     55,
     320
   );
@@ -838,11 +813,11 @@ function drawGraph(
   const max = maximum + padding;
   const range = max - min;
 
-  const startTime =
-    Date.now() -
-    (PERIODS[period] || 30) * 86400000;
-
   const endTime = Date.now();
+
+  const startTime =
+    endTime -
+    (PERIODS[period] || 30) * 86400000;
 
   const xPosition = time =>
     left +
@@ -925,7 +900,10 @@ function drawGraph(
   );
 
   for (const point of points) {
-    ctx.lineTo(point.x, point.y);
+    ctx.lineTo(
+      point.x,
+      point.y
+    );
   }
 
   ctx.lineTo(
@@ -946,7 +924,10 @@ function drawGraph(
   );
 
   for (const point of points.slice(1)) {
-    ctx.lineTo(point.x, point.y);
+    ctx.lineTo(
+      point.x,
+      point.y
+    );
   }
 
   ctx.strokeStyle = lineColor;
@@ -1024,7 +1005,7 @@ async function renderDashboard(
 ) {
   const canvas = createCanvas(
     1200,
-    1030
+    1080
   );
 
   const ctx = canvas.getContext("2d");
@@ -1035,7 +1016,7 @@ async function renderDashboard(
     0,
     0,
     1200,
-    1030
+    1080
   );
 
   gradient.addColorStop(
@@ -1054,7 +1035,7 @@ async function renderDashboard(
     0,
     0,
     1200,
-    1030
+    1080
   );
 
   ctx.fillStyle = "#57F287";
@@ -1128,7 +1109,9 @@ async function renderDashboard(
       ? "#91AAA0"
       : stats.percent < -0.5
         ? "#F87171"
-        : "#57F287";
+        : stats.percent > 0.5
+          ? "#57F287"
+          : "#B7D9C8";
 
   ctx.fillStyle = trendColor;
   ctx.font = "bold 25px sans-serif";
@@ -1162,9 +1145,7 @@ async function renderDashboard(
     740,
     365,
     "Lowest recorded",
-    stats.low === null
-      ? "N/A"
-      : formatWL(stats.low)
+    formatWL(stats.low)
   );
 
   drawStat(
@@ -1173,9 +1154,7 @@ async function renderDashboard(
     740,
     365,
     "Highest recorded",
-    stats.high === null
-      ? "N/A"
-      : formatWL(stats.high)
+    formatWL(stats.high)
   );
 
   drawStat(
@@ -1184,9 +1163,7 @@ async function renderDashboard(
     740,
     366,
     "Average recorded",
-    stats.average === null
-      ? "N/A"
-      : formatWL(stats.average)
+    formatWL(stats.average)
   );
 
   drawStat(
@@ -1228,7 +1205,15 @@ async function renderDashboard(
   ctx.fillText(
     `Source: ${data.source} | Graph: GrowBuddy observations`,
     40,
-    1007
+    1010
+  );
+
+  ctx.font = "16px sans-serif";
+
+  ctx.fillText(
+    "Market estimates may differ from actual in-game trades.",
+    40,
+    1040
   );
 
   return canvas.toBuffer(
@@ -1237,40 +1222,37 @@ async function renderDashboard(
 }
 
 function buildMenu(
-  itemName,
+  item,
   selected,
   ownerId
 ) {
-  const encoded = Buffer
-    .from(itemName, "utf8")
-    .toString("base64url");
-
   const customId =
-    `price:period:${ownerId}:${encoded}`;
-
-  if (customId.length > 100) {
-    return null;
-  }
+    `price:period:${ownerId}:${item.id}`;
 
   const options = [
     {
       label: "24 Hours",
+      description: "Price history over the last 24 hours",
       value: "24h"
     },
     {
       label: "7 Days",
+      description: "Weekly price performance",
       value: "7d"
     },
     {
       label: "14 Days",
+      description: "Two-week price performance",
       value: "14d"
     },
     {
       label: "30 Days",
+      description: "Monthly price performance",
       value: "30d"
     },
     {
       label: "90 Days",
+      description: "Long-term price performance",
       value: "90d"
     }
   ];
@@ -1294,11 +1276,11 @@ function buildMenu(
 
 async function buildPricePage(
   interaction,
-  itemName,
+  item,
   period = "30d"
 ) {
   const data = await getPrice(
-    itemName
+    item.name
   );
 
   const history = getHistory(
@@ -1344,23 +1326,23 @@ async function buildPricePage(
       data.fetchedAt
     );
 
-  if (data.updatedAt) {
-    embed.addFields({
-      name: "Source Last Updated",
-      value:
-        `<t:${Math.floor(data.updatedAt / 1000)}:R>`,
+  embed.addFields(
+    {
+      name: "Item ID",
+      value: `\`${item.id}\``,
       inline: true
-    });
-  } else {
-    embed.addFields({
+    },
+    {
       name: "Source Last Updated",
-      value: "Not provided by source",
+      value: data.updatedAt
+        ? `<t:${Math.floor(data.updatedAt / 1000)}:R>`
+        : "Not provided",
       inline: true
-    });
-  }
+    }
+  );
 
   const menu = buildMenu(
-    data.name,
+    item,
     period,
     interaction.user.id
   );
@@ -1370,13 +1352,14 @@ async function buildPricePage(
     embeds: [embed],
     files: [attachment],
     attachments: [],
-    components: menu ? [menu] : []
+    components: [menu]
   };
 }
 
 function errorPayload(
   interaction,
-  itemName
+  itemName,
+  reason
 ) {
   const embed = new EmbedBuilder()
     .setColor("#ED4245")
@@ -1390,7 +1373,7 @@ function errorPayload(
     )
     .setDescription(
       `Unable to retrieve a verified price for **${itemName}**.\n\n` +
-      "The item may not be listed, or the price source may be unavailable."
+      reason
     )
     .setFooter({
       text: "GrowBuddy • Market Tracker"
@@ -1416,31 +1399,39 @@ async function execute(interaction) {
 
   const item = findItem(input);
 
-  const itemName = item?.name ||
-    input.trim();
+  if (!item) {
+    return interaction.editReply(
+      errorPayload(
+        interaction,
+        input,
+        "This item could not be found in the Growtopia item database. Please select an item from autocomplete."
+      )
+    );
+  }
 
   try {
     const payload = await buildPricePage(
       interaction,
-      itemName,
+      item,
       "30d"
     );
 
-    await interaction.editReply(
+    return await interaction.editReply(
       payload
     );
 
   } catch (error) {
     console.error(
       "[PRICE COMMAND]",
-      itemName,
+      item.name,
       error.message
     );
 
-    await interaction.editReply(
+    return await interaction.editReply(
       errorPayload(
         interaction,
-        itemName
+        item.name,
+        "The item may not be listed, or the market price source may be unavailable."
       )
     );
   }
@@ -1493,7 +1484,7 @@ async function handleButton(interaction) {
     prefix,
     action,
     ownerId,
-    encoded
+    itemId
   ] = interaction.customId.split(":");
 
   if (interaction.user.id !== ownerId) {
@@ -1522,16 +1513,26 @@ async function handleButton(interaction) {
     return true;
   }
 
-  const itemName = Buffer
-    .from(encoded, "base64url")
-    .toString("utf8");
+  const item = itemsync.getItemById(
+    Number(itemId)
+  );
+
+  if (!item) {
+    await interaction.reply({
+      content:
+        "This item is no longer available in the item database.",
+      ephemeral: true
+    });
+
+    return true;
+  }
 
   await interaction.deferUpdate();
 
   try {
     const payload = await buildPricePage(
       interaction,
-      itemName,
+      item,
       period
     );
 
@@ -1579,29 +1580,54 @@ async function updateTrackedPrices() {
       MAX_TRACKED_ITEMS
     );
 
+    if (!items.length) {
+      return;
+    }
+
     console.log(
       `[PRICE] Updating ${items.length} tracked items`
     );
 
+    let successful = 0;
+    let failed = 0;
+
     for (const item of items) {
+      if (!item?.name) continue;
+
       try {
         await getPrice(
           item.name
         );
 
+        successful++;
+
       } catch (error) {
+        failed++;
+
         console.warn(
           "[PRICE TRACKER]",
           item.name,
           error.message
         );
+
+        if (
+          /HTTP (401|403|429)/.test(
+            error.message
+          )
+        ) {
+          console.warn(
+            "[PRICE] Tracking paused until next cycle."
+          );
+
+          break;
+        }
       }
 
       await delay(2000);
     }
 
     console.log(
-      "[PRICE] Tracking cycle completed"
+      `[PRICE] Updated: ${successful} | Failed: ${failed}`
     );
 
   } catch (error) {
@@ -1617,6 +1643,12 @@ async function updateTrackedPrices() {
 
 function startTracking() {
   if (tracker) return;
+
+  const items = loadItems();
+
+  console.log(
+    `[PRICE] Using ItemSync database: ${items.length} items`
+  );
 
   tracker = setInterval(
     () => {
@@ -1639,6 +1671,10 @@ function stopTracking() {
   clearInterval(tracker);
 
   tracker = null;
+
+  console.log(
+    "[PRICE] Tracking stopped"
+  );
 }
 
 module.exports = {
