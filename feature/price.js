@@ -6,6 +6,7 @@ const {
 } = require("discord.js");
 
 const { createCanvas } = require("canvas");
+const cheerio = require("cheerio");
 const fs = require("fs");
 const path = require("path");
 const itemsync = require("./itemsync.js");
@@ -15,16 +16,10 @@ const COLOR = "#57F287";
 const WL_EMOJI =
   "<:worldlock192x1922:1580433190646976562>";
 
-const PRICE_API =
-  process.env.GT_PRICE_API ||
-  "https://api.growstocks.xyz/v1/items";
+const BASE_URL = "https://www.tradetopia.net";
 
 const DATA_DIR = path.join(__dirname, "../data");
-
-const HISTORY_FILE = path.join(
-  DATA_DIR,
-  "pricehistory.json"
-);
+const HISTORY_FILE = path.join(DATA_DIR, "pricehistory.json");
 
 const CACHE_TIME = 5 * 60 * 1000;
 const TRACK_INTERVAL = 60 * 60 * 1000;
@@ -44,15 +39,31 @@ const pendingRequests = new Map();
 
 let tracker = null;
 let tracking = false;
+let requestQueue = Promise.resolve();
+let nextRequestAt = 0;
+let blockedUntil = 0;
 
-fs.mkdirSync(DATA_DIR, {
-  recursive: true
-});
+fs.mkdirSync(DATA_DIR, { recursive: true });
 
 function normalize(value) {
   return String(value || "")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
+}
+
+function slugify(value) {
+  return String(value || "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function cleanText(value) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function formatNumber(value) {
@@ -61,60 +72,64 @@ function formatNumber(value) {
   });
 }
 
+function validNumber(value) {
+  return value !== null &&
+    value !== undefined &&
+    Number.isFinite(Number(value));
+}
+
 function formatWL(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(Number(value))
-  ) {
-    return "N/A";
-  }
+  if (!validNumber(value)) return "N/A";
 
   return `${formatNumber(value)} WL`;
 }
 
 function formatCurrency(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    !Number.isFinite(Number(value))
-  ) {
-    return "Unavailable";
-  }
+  if (!validNumber(value)) return "N/A";
 
   const price = Number(value);
+  const negative = price < 0;
+  let remaining = Math.abs(price);
 
-  if (price >= 10000) {
-    return `${formatNumber(price / 10000)} BGL`;
-  }
+  const bgl = Math.floor(remaining / 10000);
+  remaining -= bgl * 10000;
 
-  if (price >= 100) {
-    return `${formatNumber(price / 100)} DL`;
-  }
+  const dl = Math.floor(remaining / 100);
+  remaining -= dl * 100;
 
-  return `${formatNumber(price)} WL`;
+  const wl = Math.round(remaining * 100) / 100;
+
+  const parts = [];
+
+  if (bgl > 0) parts.push(`${formatNumber(bgl)} BGL`);
+  if (dl > 0) parts.push(`${formatNumber(dl)} DL`);
+  if (wl > 0) parts.push(`${formatNumber(wl)} WL`);
+
+  if (!parts.length) parts.push("0 WL");
+
+  return `${negative ? "-" : ""}${parts.join(" + ")}`;
 }
 
 function signedNumber(value) {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return "N/A";
-  }
+  if (!validNumber(value)) return "N/A";
 
   return `${value > 0 ? "+" : ""}${formatNumber(value)}`;
 }
 
 function loadItems() {
-  return itemsync.getItems();
+  const items = itemsync.getItems();
+
+  return Array.isArray(items)
+    ? items
+    : Object.values(items || {});
 }
 
 function findItem(query) {
   return itemsync.getItemByName(query) ||
     loadItems().find(item =>
       normalize(item.name) === normalize(query)
-    ) || null;
+    ) ||
+    null;
 }
 
 function searchItems(query) {
@@ -124,9 +139,7 @@ function searchItems(query) {
     .filter(item => {
       if (!item?.name) return false;
 
-      const name = normalize(item.name);
-
-      return name.includes(target);
+      return normalize(item.name).includes(target);
     })
     .sort((a, b) => {
       const aName = normalize(a.name);
@@ -194,16 +207,16 @@ function saveHistory(data) {
   );
 }
 
-function recordPrice(itemName, price, sourceTime) {
+function recordPrice(data) {
   if (
-    !Number.isFinite(price) ||
-    price <= 0
+    !Number.isFinite(data.price) ||
+    data.price <= 0
   ) {
     return;
   }
 
   const history = readHistory();
-  const key = normalize(itemName);
+  const key = normalize(data.name);
   const now = Date.now();
 
   if (!key) return;
@@ -217,19 +230,19 @@ function recordPrice(itemName, price, sourceTime) {
     }
 
     history[key] = {
-      name: itemName,
+      name: data.name,
       prices: []
     };
   }
 
+  const entry = history[key];
+
   const cutoff =
     now - MAX_HISTORY_DAYS * 86400000;
 
-  const entry = history[key];
-
   entry.prices = Array.isArray(entry.prices)
-    ? entry.prices.filter(
-        point => point.time >= cutoff
+    ? entry.prices.filter(point =>
+        point.time >= cutoff
       )
     : [];
 
@@ -244,8 +257,12 @@ function recordPrice(itemName, price, sourceTime) {
 
   entry.prices.push({
     time: now,
-    price,
-    sourceTime: sourceTime || null
+    price: data.price,
+    buy: data.buy,
+    sell: data.sell,
+    listings: data.listings,
+    accounts: data.accounts,
+    source: "Tradetopia"
   });
 
   saveHistory(history);
@@ -274,209 +291,375 @@ function getHistory(itemName, period) {
     .filter(point =>
       point.time >= cutoff &&
       point.time <= Date.now() &&
+      point.source === "Tradetopia" &&
       Number.isFinite(point.price) &&
       point.price > 0
     )
     .sort((a, b) => a.time - b.time);
 }
 
-function parsePrice(value, unit = "WL") {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return null;
-  }
-
-  const input = String(value)
-    .trim()
+function parseCurrency(value) {
+  const input = cleanText(value)
     .replace(/,/g, "");
 
-  const match = input.match(
-    /^(\d+(?:\.\d+)?)\s*(WL|DL|BGL)?$/i
+  if (!input) return null;
+
+  const pattern =
+    /(\d+(?:\.\d+)?)\s*(BGL|DL|WL)\b/gi;
+
+  const matches = [...input.matchAll(pattern)];
+
+  if (!matches.length) return null;
+
+  const remainder = input
+    .replace(pattern, "")
+    .replace(/[\s+]/g, "");
+
+  if (remainder.length) return null;
+
+  let total = 0;
+  const seen = new Set();
+
+  for (const match of matches) {
+    const amount = Number(match[1]);
+    const unit = match[2].toUpperCase();
+
+    if (seen.has(unit)) return null;
+    seen.add(unit);
+
+    if (unit === "BGL") {
+      total += amount * 10000;
+    } else if (unit === "DL") {
+      total += amount * 100;
+    } else {
+      total += amount;
+    }
+  }
+
+  return Number.isFinite(total) && total > 0
+    ? total
+    : null;
+}
+
+function extractWLPerItem(value) {
+  const text = cleanText(value);
+
+  const match = text.match(
+    /([\d,]+(?:\.\d+)?)\s*WL\s*\/\s*item/i
   );
 
   if (!match) return null;
 
-  let price = Number(match[1]);
-
-  const currency = String(
-    match[2] || unit
-  ).toUpperCase();
-
-  if (currency === "DL") {
-    price *= 100;
-  } else if (currency === "BGL") {
-    price *= 10000;
-  } else if (currency !== "WL") {
-    return null;
-  }
+  const price = Number(
+    match[1].replace(/,/g, "")
+  );
 
   return Number.isFinite(price) && price > 0
     ? price
     : null;
 }
 
-function parseTimestamp(value) {
-  if (!value) return null;
+function extractPrice($, selector) {
+  const element = $(selector).first();
 
-  let timestamp;
+  if (!element.length) return null;
 
-  if (
-    typeof value === "number" ||
-    /^\d+$/.test(String(value))
-  ) {
-    const number = Number(value);
-
-    timestamp = number < 1000000000000
-      ? number * 1000
-      : number;
-  } else {
-    timestamp = Date.parse(value);
-  }
-
-  if (
-    !Number.isFinite(timestamp) ||
-    timestamp <= 0 ||
-    timestamp > Date.now() + 300000
-  ) {
-    return null;
-  }
-
-  return timestamp;
-}
-
-async function fetchJSON(url) {
-  const controller = new AbortController();
-
-  const timeout = setTimeout(
-    () => controller.abort(),
-    12000
+  const exact = extractWLPerItem(
+    element.text()
   );
 
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "GrowBuddy/1.0"
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(
-        `Price API returned HTTP ${response.status}`
-      );
-    }
-
-    return await response.json();
-
-  } finally {
-    clearTimeout(timeout);
+  if (exact !== null) {
+    return exact;
   }
-}
 
-function extractPriceItem(data, itemName) {
-  const target = normalize(itemName);
+  const primary = cleanText(
+    element
+      .find(".price-primary")
+      .first()
+      .text()
+  );
 
-  const candidates = [
-    data,
-    data?.data,
-    data?.item,
-    data?.items,
-    data?.result,
-    data?.results,
-    data?.data?.items,
-    data?.data?.item,
-    data?.data?.results
-  ];
+  if (primary) {
+    const price = parseCurrency(primary);
 
-  for (const candidate of candidates) {
-    if (!candidate) continue;
+    if (price !== null) {
+      return price;
+    }
+  }
 
-    const list = Array.isArray(candidate)
-      ? candidate
-      : [candidate];
+  const amount = cleanText(
+    element
+      .find(".price-amount")
+      .first()
+      .text()
+  );
 
-    const item = list.find(entry => {
-      const name =
-        entry?.name ||
-        entry?.item_name ||
-        entry?.itemName;
-
-      return name &&
-        normalize(name) === target;
-    });
-
-    if (item) return item;
+  if (amount) {
+    return parseCurrency(amount);
   }
 
   return null;
 }
 
+function extractCount($, selector) {
+  const element = $(selector).first();
+
+  if (!element.length) return null;
+
+  const text = cleanText(
+    element.find(".stat-value").first().text() ||
+    element.text()
+  );
+
+  const match = text.match(/[\d,]+/);
+
+  if (!match) return null;
+
+  const count = Number(
+    match[0].replace(/,/g, "")
+  );
+
+  return Number.isFinite(count)
+    ? count
+    : null;
+}
+
+function delay(milliseconds) {
+  return new Promise(resolve =>
+    setTimeout(resolve, milliseconds)
+  );
+}
+
+async function fetchHTML(url) {
+  const request = requestQueue.then(async () => {
+    if (Date.now() < blockedUntil) {
+      throw new Error("Price source temporarily unavailable.");
+    }
+
+    const wait = nextRequestAt - Date.now();
+
+    if (wait > 0) {
+      await delay(wait);
+    }
+
+    if (Date.now() < blockedUntil) {
+      throw new Error("Price source temporarily unavailable.");
+    }
+
+    const controller = new AbortController();
+
+    const timeout = setTimeout(
+      () => controller.abort(),
+      12000
+    );
+
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        redirect: "follow",
+        headers: {
+          Accept: "text/html",
+          "User-Agent": "GrowBuddy/1.0"
+        }
+      });
+
+      if (!response.ok) {
+        if (
+          response.status === 403 ||
+          response.status === 429
+        ) {
+          blockedUntil = Date.now() + 3600000;
+
+          const retryAfter =
+            response.headers.get("retry-after");
+
+          if (retryAfter) {
+            const seconds = Number(retryAfter);
+
+            const retryTime = Number.isFinite(seconds)
+              ? Date.now() + seconds * 1000
+              : Date.parse(retryAfter);
+
+            if (Number.isFinite(retryTime)) {
+              blockedUntil = Math.max(
+                blockedUntil,
+                retryTime
+              );
+            }
+          }
+        }
+
+        throw new Error(
+          `Tradetopia returned HTTP ${response.status}`
+        );
+      }
+
+      const finalURL = new URL(response.url);
+
+      if (
+        finalURL.hostname !== "www.tradetopia.net" &&
+        finalURL.hostname !== "tradetopia.net"
+      ) {
+        throw new Error("Unexpected price source redirect.");
+      }
+
+      const contentType =
+        response.headers.get("content-type") || "";
+
+      if (!contentType.includes("text/html")) {
+        throw new Error("Unexpected response format.");
+      }
+
+      return await response.text();
+
+    } finally {
+      clearTimeout(timeout);
+      nextRequestAt = Date.now() + 3000;
+    }
+  });
+
+  requestQueue = request.catch(() => {});
+
+  return request;
+}
+
 async function fetchMarketPrice(itemName) {
-  const url = new URL(PRICE_API);
+  const slug = slugify(itemName);
 
-  url.searchParams.set(
-    "name",
-    itemName
+  if (!slug) {
+    throw new Error("Invalid item name.");
+  }
+
+  const url = `${BASE_URL}/items/${slug}`;
+
+  const html = await fetchHTML(url);
+  const $ = cheerio.load(html);
+
+  const title = cleanText(
+    $("title").first().text()
   );
 
-  const data = await fetchJSON(url);
+  const titleName = title
+    .replace(
+      /\s+Price in Growtopia\s*\|\s*Tradetopia.*$/i,
+      ""
+    )
+    .trim();
 
-  const item = extractPriceItem(
-    data,
-    itemName
-  );
-
-  if (!item) {
+  if (
+    !title ||
+    normalize(titleName) !== normalize(itemName)
+  ) {
     throw new Error(
-      "Item not found in price source."
+      "Matching Tradetopia item page not found."
     );
   }
 
-  const rawPrice =
-    item.price?.value ??
-    item.price?.amount ??
-    item.current_price ??
-    item.currentPrice ??
-    item.price;
-
-  const unit =
-    item.price?.currency ||
-    item.currency ||
-    "WL";
-
-  const price = parsePrice(
-    rawPrice,
-    unit
+  const description = cleanText(
+    $('meta[property="og:description"]').attr("content") ||
+    $('meta[name="description"]').attr("content")
   );
 
-  if (!price) {
+  const hero = cleanText(
+    $("#item-hero").text()
+  );
+
+  const buy = extractPrice(
+    $,
+    '[data-stat="buy"]'
+  );
+
+  const sell = extractPrice(
+    $,
+    '[data-stat="sell"]'
+  );
+
+  const high = extractPrice(
+    $,
+    '[data-stat="high"]'
+  );
+
+  const low = extractPrice(
+    $,
+    '[data-stat="low"]'
+  );
+
+  const listings = extractCount(
+    $,
+    '[data-stat="count"]'
+  );
+
+  const accounts = extractCount(
+    $,
+    '[data-stat="accounts"]'
+  );
+
+  let price = sell;
+
+  if (price === null) {
+    const match = description.match(
+      /advertised for about\s+(.+?)\s+in Growtopia/i
+    );
+
+    if (
+      match &&
+      /median of sell ads/i.test(description)
+    ) {
+      price = parseCurrency(match[1]);
+    }
+  }
+
+  if (
+    price === null ||
+    !Number.isFinite(price) ||
+    price <= 0
+  ) {
     throw new Error(
-      "No valid market price available."
+      "No valid advertised selling price found."
     );
   }
 
-  const updatedAt = parseTimestamp(
-    item.updated_at ||
-    item.updatedAt ||
-    item.last_updated ||
-    item.price?.updated_at
+  const lastOfferMatch = hero.match(
+    /Last offer\s*(.+?)(?=Median price|Based on|$)/i
   );
+
+  const sampleMatch = description.match(
+    /over the last\s+(\d+)\s+days?/i
+  );
+
+  const sampleDays = sampleMatch
+    ? Number(sampleMatch[1])
+    : null;
+
+  const lastOffer = lastOfferMatch
+    ? cleanText(lastOfferMatch[1]).slice(0, 80)
+    : null;
+
+  const spread =
+    buy !== null && sell !== null
+      ? sell - buy
+      : null;
+
+  const spreadPercent =
+    spread !== null && buy > 0
+      ? spread / buy * 100
+      : null;
 
   return {
-    name:
-      item.name ||
-      item.item_name ||
-      itemName,
-
+    name: itemName,
     price,
-
-    source: new URL(PRICE_API).hostname,
-
-    updatedAt,
-
+    buy,
+    sell: sell ?? price,
+    high,
+    low,
+    listings,
+    accounts,
+    spread,
+    spreadPercent,
+    sampleDays,
+    lastOffer,
+    source: "Tradetopia",
+    url,
     fetchedAt: Date.now()
   };
 }
@@ -488,14 +671,17 @@ async function getPrice(itemName) {
 
   if (
     cached &&
-    Date.now() - cached.fetchedAt <
-    CACHE_TIME
+    Date.now() - cached.fetchedAt < CACHE_TIME
   ) {
     return cached;
   }
 
   if (pendingRequests.has(key)) {
     return pendingRequests.get(key);
+  }
+
+  if (pendingRequests.size >= 8) {
+    throw new Error("Price tracker is busy.");
   }
 
   const request = (async () => {
@@ -512,11 +698,7 @@ async function getPrice(itemName) {
     priceCache.set(key, result);
 
     try {
-      recordPrice(
-        result.name,
-        result.price,
-        result.updatedAt
-      );
+      recordPrice(result);
     } catch (error) {
       console.error(
         "[PRICE HISTORY]",
@@ -544,7 +726,7 @@ function calculateStats(history) {
       average: null,
       change: null,
       percent: null,
-      trend: "Insufficient data"
+      trend: "Collecting data"
     };
   }
 
@@ -564,7 +746,7 @@ function calculateStats(history) {
       ? change / first * 100
       : null;
 
-  let trend = "Insufficient data";
+  let trend = "Collecting data";
 
   if (percent !== null) {
     if (percent > 0.5) {
@@ -578,14 +760,12 @@ function calculateStats(history) {
 
   return {
     low: Math.min(...prices),
-
     high: Math.max(...prices),
 
-    average:
-      prices.reduce(
-        (total, price) => total + price,
-        0
-      ) / prices.length,
+    average: prices.reduce(
+      (total, price) => total + price,
+      0
+    ) / prices.length,
 
     change,
     percent,
@@ -608,7 +788,6 @@ function roundedRect(
   );
 
   ctx.beginPath();
-
   ctx.moveTo(x + r, y);
 
   ctx.arcTo(
@@ -646,26 +825,20 @@ function roundedRect(
   ctx.closePath();
 }
 
-function panel(
-  ctx,
-  x,
-  y,
-  width,
-  height
-) {
+function panel(ctx, x, y, width, height) {
   roundedRect(
     ctx,
     x,
     y,
     width,
     height,
-    20
+    18
   );
 
-  ctx.fillStyle = "#152622";
+  ctx.fillStyle = "#142620";
   ctx.fill();
 
-  ctx.strokeStyle = "#28423A";
+  ctx.strokeStyle = "#29463B";
   ctx.lineWidth = 1.5;
   ctx.stroke();
 }
@@ -673,16 +846,13 @@ function panel(
 function fitText(ctx, text, width) {
   let value = String(text);
 
-  if (
-    ctx.measureText(value).width <= width
-  ) {
+  if (ctx.measureText(value).width <= width) {
     return value;
   }
 
   while (
     value.length > 1 &&
-    ctx.measureText(`${value}…`).width >
-    width
+    ctx.measureText(`${value}…`).width > width
   ) {
     value = value.slice(0, -1);
   }
@@ -699,32 +869,26 @@ function drawStat(
   value,
   color = "#F0FFF7"
 ) {
-  panel(
-    ctx,
-    x,
-    y,
-    width,
-    110
-  );
+  panel(ctx, x, y, width, 105);
 
   ctx.textAlign = "left";
 
   ctx.font = "20px sans-serif";
-  ctx.fillStyle = "#91AAA0";
+  ctx.fillStyle = "#8FA99D";
 
   ctx.fillText(
-    label,
-    x + 22,
-    y + 35
+    fitText(ctx, label, width - 40),
+    x + 20,
+    y + 32
   );
 
-  ctx.font = "bold 29px sans-serif";
+  ctx.font = "bold 28px sans-serif";
   ctx.fillStyle = color;
 
   ctx.fillText(
-    fitText(ctx, value, width - 44),
-    x + 22,
-    y + 78
+    fitText(ctx, value, width - 40),
+    x + 20,
+    y + 76
   );
 }
 
@@ -734,59 +898,67 @@ function drawGraph(
   period,
   stats
 ) {
-  const left = 135;
-  const right = 1115;
-  const top = 365;
-  const bottom = 660;
+  const left = 150;
+  const right = 1120;
+  const top = 650;
+  const bottom = 930;
 
   const width = right - left;
   const height = bottom - top;
 
   ctx.textAlign = "left";
-
-  ctx.fillStyle = "#D8E9E0";
+  ctx.fillStyle = "#E1F1E8";
   ctx.font = "bold 25px sans-serif";
 
   ctx.fillText(
-    "PRICE HISTORY (WL)",
+    "RECORDED PRICE HISTORY",
     55,
-    320
+    595
   );
 
-  ctx.textAlign = "right";
-  ctx.font = "20px sans-serif";
+  ctx.font = "18px sans-serif";
   ctx.fillStyle = "#91AAA0";
 
   ctx.fillText(
+    "Hourly observations of advertised selling prices",
+    55,
+    623
+  );
+
+  ctx.textAlign = "right";
+  ctx.font = "bold 20px sans-serif";
+
+  ctx.fillText(
     period.toUpperCase(),
-    1145,
-    320
+    1140,
+    595
   );
 
   if (history.length < 2) {
     ctx.textAlign = "center";
 
-    ctx.fillStyle = "#91AAA0";
-    ctx.font = "bold 27px sans-serif";
+    ctx.font = "bold 28px sans-serif";
+    ctx.fillStyle = "#D0E2D8";
 
     ctx.fillText(
-      "Collecting price history",
+      "Collecting market history",
       600,
-      480
+      765
     );
 
     ctx.font = "21px sans-serif";
+    ctx.fillStyle = "#91AAA0";
 
     ctx.fillText(
-      "The graph will appear after multiple observations.",
+      "More observations are required to display the graph.",
       600,
-      520
+      805
     );
 
     ctx.fillText(
       `${history.length} observation(s) recorded`,
       600,
-      560
+      845
     );
 
     return;
@@ -827,7 +999,8 @@ function drawGraph(
 
   const yPosition = price =>
     bottom -
-    (price - min) / range *
+    (price - min) /
+    range *
     height;
 
   for (let i = 0; i <= 5; i++) {
@@ -836,7 +1009,6 @@ function drawGraph(
 
     ctx.strokeStyle = "#294139";
     ctx.lineWidth = 1;
-
     ctx.setLineDash([5, 6]);
 
     ctx.beginPath();
@@ -852,7 +1024,7 @@ function drawGraph(
 
     ctx.fillText(
       formatNumber(value),
-      left - 14,
+      left - 15,
       y + 6
     );
   }
@@ -862,10 +1034,13 @@ function drawGraph(
     y: yPosition(point.price)
   }));
 
-  const lineColor =
-    stats.percent < -0.5
-      ? "#F87171"
-      : "#57F287";
+  const falling =
+    stats.percent !== null &&
+    stats.percent < -0.5;
+
+  const lineColor = falling
+    ? "#F87171"
+    : "#57F287";
 
   ctx.save();
 
@@ -882,9 +1057,9 @@ function drawGraph(
 
   gradient.addColorStop(
     0,
-    stats.percent < -0.5
-      ? "rgba(248,113,113,0.28)"
-      : "rgba(87,242,135,0.28)"
+    falling
+      ? "rgba(248,113,113,0.25)"
+      : "rgba(87,242,135,0.25)"
   );
 
   gradient.addColorStop(
@@ -900,10 +1075,7 @@ function drawGraph(
   );
 
   for (const point of points) {
-    ctx.lineTo(
-      point.x,
-      point.y
-    );
+    ctx.lineTo(point.x, point.y);
   }
 
   ctx.lineTo(
@@ -924,10 +1096,7 @@ function drawGraph(
   );
 
   for (const point of points.slice(1)) {
-    ctx.lineTo(
-      point.x,
-      point.y
-    );
+    ctx.lineTo(point.x, point.y);
   }
 
   ctx.strokeStyle = lineColor;
@@ -943,7 +1112,7 @@ function drawGraph(
       ctx.arc(
         point.x,
         point.y,
-        3.5,
+        4,
         0,
         Math.PI * 2
       );
@@ -964,26 +1133,19 @@ function drawGraph(
       (endTime - startTime) / 4 * i;
 
     const x = left + width / 4 * i;
-
     const date = new Date(time);
 
     const label = period === "24h"
-      ? date.toLocaleTimeString(
-          "en-GB",
-          {
-            timeZone: "America/New_York",
-            hour: "2-digit",
-            minute: "2-digit"
-          }
-        )
-      : date.toLocaleDateString(
-          "en-GB",
-          {
-            timeZone: "America/New_York",
-            day: "numeric",
-            month: "short"
-          }
-        );
+      ? date.toLocaleTimeString("en-GB", {
+          timeZone: "America/New_York",
+          hour: "2-digit",
+          minute: "2-digit"
+        })
+      : date.toLocaleDateString("en-GB", {
+          timeZone: "America/New_York",
+          day: "numeric",
+          month: "short"
+        });
 
     ctx.textAlign =
       i === 0 ? "left" :
@@ -993,7 +1155,7 @@ function drawGraph(
     ctx.fillText(
       label,
       x,
-      bottom + 32
+      bottom + 30
     );
   }
 }
@@ -1003,11 +1165,7 @@ async function renderDashboard(
   history,
   period
 ) {
-  const canvas = createCanvas(
-    1200,
-    1080
-  );
-
+  const canvas = createCanvas(1200, 1320);
   const ctx = canvas.getContext("2d");
 
   const stats = calculateStats(history);
@@ -1016,39 +1174,19 @@ async function renderDashboard(
     0,
     0,
     1200,
-    1080
+    1320
   );
 
-  gradient.addColorStop(
-    0,
-    "#0B1B16"
-  );
-
-  gradient.addColorStop(
-    1,
-    "#101815"
-  );
+  gradient.addColorStop(0, "#0B1B16");
+  gradient.addColorStop(1, "#101815");
 
   ctx.fillStyle = gradient;
-
-  ctx.fillRect(
-    0,
-    0,
-    1200,
-    1080
-  );
+  ctx.fillRect(0, 0, 1200, 1320);
 
   ctx.fillStyle = "#57F287";
-
-  ctx.fillRect(
-    0,
-    0,
-    1200,
-    6
-  );
+  ctx.fillRect(0, 0, 1200, 6);
 
   ctx.textAlign = "left";
-
   ctx.font = "bold 20px sans-serif";
   ctx.fillStyle = "#57F287";
 
@@ -1062,46 +1200,122 @@ async function renderDashboard(
   ctx.fillStyle = "#F0FFF7";
 
   ctx.fillText(
-    fitText(ctx, data.name, 1080),
+    fitText(ctx, data.name, 1100),
     40,
     108
   );
 
-  panel(
-    ctx,
-    35,
-    135,
-    1130,
-    130
-  );
+  panel(ctx, 35, 135, 1130, 135);
 
   ctx.font = "21px sans-serif";
   ctx.fillStyle = "#91AAA0";
 
   ctx.fillText(
-    "LATEST LISTED PRICE",
+    "MEDIAN ADVERTISED SELL PRICE",
     60,
     172
   );
 
-  ctx.font = "bold 47px sans-serif";
+  ctx.font = "bold 43px sans-serif";
   ctx.fillStyle = "#F0FFF7";
 
   ctx.fillText(
-    formatWL(data.price),
+    fitText(
+      ctx,
+      formatCurrency(data.price),
+      700
+    ),
     60,
-    232
+    230
   );
 
   ctx.textAlign = "right";
-
-  ctx.font = "bold 30px sans-serif";
+  ctx.font = "bold 27px sans-serif";
   ctx.fillStyle = "#B7D9C8";
 
   ctx.fillText(
-    formatCurrency(data.price),
+    formatWL(data.price),
     1135,
-    178
+    180
+  );
+
+  ctx.font = "19px sans-serif";
+  ctx.fillStyle = "#91AAA0";
+
+  ctx.fillText(
+    data.sampleDays
+      ? `${data.sampleDays}-day market sample`
+      : "Market sample period unavailable",
+    1135,
+    230
+  );
+
+  drawStat(
+    ctx,
+    35,
+    290,
+    365,
+    "Median buy",
+    formatCurrency(data.buy),
+    "#60A5FA"
+  );
+
+  drawStat(
+    ctx,
+    417,
+    290,
+    365,
+    "Median sell",
+    formatCurrency(data.sell),
+    "#57F287"
+  );
+
+  drawStat(
+    ctx,
+    799,
+    290,
+    366,
+    "Buy / sell spread",
+    formatCurrency(data.spread),
+    "#FBBF24"
+  );
+
+  drawStat(
+    ctx,
+    35,
+    410,
+    365,
+    "Lowest included",
+    formatCurrency(data.low)
+  );
+
+  drawStat(
+    ctx,
+    417,
+    410,
+    365,
+    "Highest included",
+    formatCurrency(data.high)
+  );
+
+  drawStat(
+    ctx,
+    799,
+    410,
+    366,
+    "Market listings",
+    validNumber(data.listings)
+      ? formatNumber(data.listings)
+      : "N/A"
+  );
+
+  panel(ctx, 35, 540, 1130, 445);
+
+  drawGraph(
+    ctx,
+    history,
+    period,
+    stats
   );
 
   const trendColor =
@@ -1113,65 +1327,12 @@ async function renderDashboard(
           ? "#57F287"
           : "#B7D9C8";
 
-  ctx.fillStyle = trendColor;
-  ctx.font = "bold 25px sans-serif";
-
-  ctx.fillText(
-    stats.percent === null
-      ? "Collecting data"
-      : `${signedNumber(stats.percent)}%`,
-    1135,
-    225
-  );
-
-  panel(
-    ctx,
-    35,
-    285,
-    1130,
-    435
-  );
-
-  drawGraph(
-    ctx,
-    history,
-    period,
-    stats
-  );
-
   drawStat(
     ctx,
     35,
-    740,
+    1000,
     365,
-    "Lowest recorded",
-    formatWL(stats.low)
-  );
-
-  drawStat(
-    ctx,
-    417,
-    740,
-    365,
-    "Highest recorded",
-    formatWL(stats.high)
-  );
-
-  drawStat(
-    ctx,
-    799,
-    740,
-    366,
-    "Average recorded",
-    formatWL(stats.average)
-  );
-
-  drawStat(
-    ctx,
-    35,
-    865,
-    365,
-    "Market trend",
+    "Recorded market trend",
     stats.trend,
     trendColor
   );
@@ -1179,46 +1340,70 @@ async function renderDashboard(
   drawStat(
     ctx,
     417,
-    865,
+    1000,
     365,
-    "Price change",
-    stats.change === null
+    "Recorded price change",
+    stats.percent === null
       ? "N/A"
-      : `${signedNumber(stats.change)} WL`,
+      : `${signedNumber(stats.percent)}%`,
     trendColor
   );
 
   drawStat(
     ctx,
     799,
-    865,
+    1000,
     366,
-    "Observations",
+    "Posting accounts",
+    validNumber(data.accounts)
+      ? formatNumber(data.accounts)
+      : "N/A"
+  );
+
+  drawStat(
+    ctx,
+    35,
+    1120,
+    365,
+    "Recorded average",
+    formatCurrency(stats.average)
+  );
+
+  drawStat(
+    ctx,
+    417,
+    1120,
+    365,
+    "Price observations",
     formatNumber(history.length)
   );
 
-  ctx.textAlign = "left";
+  drawStat(
+    ctx,
+    799,
+    1120,
+    366,
+    "Last advertised offer",
+    data.lastOffer || "Unavailable"
+  );
 
+  ctx.textAlign = "left";
   ctx.font = "17px sans-serif";
   ctx.fillStyle = "#789287";
 
   ctx.fillText(
-    `Source: ${data.source} | Graph: GrowBuddy observations`,
+    "Source: Tradetopia | History: GrowBuddy observations",
     40,
-    1010
+    1265
   );
-
-  ctx.font = "16px sans-serif";
 
   ctx.fillText(
-    "Market estimates may differ from actual in-game trades.",
+    "Advertised market prices are not confirmed completed trades.",
     40,
-    1040
+    1295
   );
 
-  return canvas.toBuffer(
-    "image/png"
-  );
+  return canvas.toBuffer("image/png");
 }
 
 function buildMenu(
@@ -1232,27 +1417,27 @@ function buildMenu(
   const options = [
     {
       label: "24 Hours",
-      description: "Price history over the last 24 hours",
+      description: "Recorded prices from the last 24 hours",
       value: "24h"
     },
     {
       label: "7 Days",
-      description: "Weekly price performance",
+      description: "Recorded weekly price history",
       value: "7d"
     },
     {
       label: "14 Days",
-      description: "Two-week price performance",
+      description: "Recorded two-week price history",
       value: "14d"
     },
     {
       label: "30 Days",
-      description: "Monthly price performance",
+      description: "Recorded monthly price history",
       value: "30d"
     },
     {
       label: "90 Days",
-      description: "Long-term price performance",
+      description: "Recorded long-term price history",
       value: "90d"
     }
   ];
@@ -1261,14 +1446,11 @@ function buildMenu(
     .addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(customId)
-        .setPlaceholder(
-          "Select price history period"
-        )
+        .setPlaceholder("Select price history period")
         .addOptions(
           options.map(option => ({
             ...option,
-            default:
-              option.value === selected
+            default: option.value === selected
           }))
         )
     );
@@ -1279,14 +1461,21 @@ async function buildPricePage(
   item,
   period = "30d"
 ) {
-  const data = await getPrice(
-    item.name
-  );
+  const data = await getPrice(item.name);
 
-  const history = getHistory(
-    data.name,
-    period
-  );
+  let history = [];
+
+  try {
+    history = getHistory(
+      data.name,
+      period
+    );
+  } catch (error) {
+    console.error(
+      "[PRICE HISTORY]",
+      error.message
+    );
+  }
 
   const image = await renderDashboard(
     data,
@@ -1306,25 +1495,30 @@ async function buildPricePage(
     .setTitle(
       `GrowBuddy | ${data.name}`
     )
+    .setURL(data.url)
     .setThumbnail(
       interaction.client.user.displayAvatarURL({
         size: 256
       })
     )
-    .setDescription(
-      `${WL_EMOJI} **${formatWL(data.price)}**\n` +
-      `Market price estimate • ${period.toUpperCase()} history`
-    )
+    .setDescription([
+      `${WL_EMOJI} **${formatCurrency(data.price)}**`,
+      "",
+      `**Median Buy:** ${formatCurrency(data.buy)}`,
+      `**Median Sell:** ${formatCurrency(data.sell)}`,
+      `**Market Listings:** ${validNumber(data.listings) ? formatNumber(data.listings) : "N/A"}`,
+      `**Posting Accounts:** ${validNumber(data.accounts) ? formatNumber(data.accounts) : "N/A"}`,
+      "",
+      `[View on Tradetopia](${data.url})`
+    ].join("\n"))
     .setImage(
       "attachment://price-dashboard.png"
     )
     .setFooter({
       text:
-        `GrowBuddy • ${data.source} • Market Tracker`
+        `GrowBuddy • Tradetopia • ${period.toUpperCase()} recorded history`
     })
-    .setTimestamp(
-      data.fetchedAt
-    );
+    .setTimestamp(data.fetchedAt);
 
   embed.addFields(
     {
@@ -1333,10 +1527,15 @@ async function buildPricePage(
       inline: true
     },
     {
-      name: "Source Last Updated",
-      value: data.updatedAt
-        ? `<t:${Math.floor(data.updatedAt / 1000)}:R>`
+      name: "Market Sample",
+      value: data.sampleDays
+        ? `${data.sampleDays} days`
         : "Not provided",
+      inline: true
+    },
+    {
+      name: "Last Offer",
+      value: data.lastOffer || "Unavailable",
       inline: true
     }
   );
@@ -1363,17 +1562,14 @@ function errorPayload(
 ) {
   const embed = new EmbedBuilder()
     .setColor("#ED4245")
-    .setTitle(
-      "GrowBuddy | Market Tracker"
-    )
+    .setTitle("GrowBuddy | Market Tracker")
     .setThumbnail(
       interaction.client.user.displayAvatarURL({
         size: 256
       })
     )
     .setDescription(
-      `Unable to retrieve a verified price for **${itemName}**.\n\n` +
-      reason
+      `Unable to retrieve a market price for **${String(itemName).slice(0, 150)}**.\n\n${reason}`
     )
     .setFooter({
       text: "GrowBuddy • Market Tracker"
@@ -1389,27 +1585,26 @@ function errorPayload(
 }
 
 async function execute(interaction) {
-  const input =
-    interaction.options.getString(
-      "item",
-      true
-    );
+  const input = interaction.options.getString(
+    "item",
+    true
+  );
 
   await interaction.deferReply();
 
-  const item = findItem(input);
-
-  if (!item) {
-    return interaction.editReply(
-      errorPayload(
-        interaction,
-        input,
-        "This item could not be found in the Growtopia item database. Please select an item from autocomplete."
-      )
-    );
-  }
-
   try {
+    const item = findItem(input);
+
+    if (!item) {
+      return await interaction.editReply(
+        errorPayload(
+          interaction,
+          input,
+          "This item was not found in the Growtopia item database. Please select an item from autocomplete."
+        )
+      );
+    }
+
     const payload = await buildPricePage(
       interaction,
       item,
@@ -1423,15 +1618,39 @@ async function execute(interaction) {
   } catch (error) {
     console.error(
       "[PRICE COMMAND]",
-      item.name,
+      input,
       error.message
     );
+
+    let reason =
+      "No advertised selling price could be retrieved from Tradetopia.";
+
+    if (
+      /HTTP (403|429)|temporarily unavailable/i.test(
+        error.message
+      )
+    ) {
+      reason =
+        "The price source is temporarily restricting requests. Please try again later.";
+    } else if (
+      /HTTP 404|item page not found/i.test(
+        error.message
+      )
+    ) {
+      reason =
+        "A matching Tradetopia item page could not be found.";
+    } else if (
+      /busy/i.test(error.message)
+    ) {
+      reason =
+        "The market tracker is currently busy. Please try again shortly.";
+    }
 
     return await interaction.editReply(
       errorPayload(
         interaction,
-        item.name,
-        "The item may not be listed, or the market price source may be unavailable."
+        input,
+        reason
       )
     );
   }
@@ -1442,9 +1661,7 @@ async function autocomplete(interaction) {
     const focused =
       interaction.options.getFocused();
 
-    const results = searchItems(
-      focused
-    );
+    const results = searchItems(focused);
 
     await interaction.respond(
       results
@@ -1513,32 +1730,30 @@ async function handleButton(interaction) {
     return true;
   }
 
-  const item = itemsync.getItemById(
-    Number(itemId)
-  );
-
-  if (!item) {
-    await interaction.reply({
-      content:
-        "This item is no longer available in the item database.",
-      ephemeral: true
-    });
-
-    return true;
-  }
-
   await interaction.deferUpdate();
 
   try {
+    const item = itemsync.getItemById(
+      Number(itemId)
+    );
+
+    if (!item) {
+      await interaction.followUp({
+        content:
+          "This item is no longer available in the item database.",
+        ephemeral: true
+      });
+
+      return true;
+    }
+
     const payload = await buildPricePage(
       interaction,
       item,
       period
     );
 
-    await interaction.editReply(
-      payload
-    );
+    await interaction.editReply(payload);
 
   } catch (error) {
     console.error(
@@ -1548,41 +1763,29 @@ async function handleButton(interaction) {
 
     await interaction.followUp({
       content:
-        "Unable to update the price dashboard.",
+        "Unable to update the price dashboard. Please try again later.",
       ephemeral: true
-    });
+    }).catch(() => {});
   }
 
   return true;
 }
 
-function delay(milliseconds) {
-  return new Promise(
-    resolve => setTimeout(
-      resolve,
-      milliseconds
-    )
-  );
-}
-
 async function updateTrackedPrices() {
   if (tracking) return;
+
+  if (Date.now() < blockedUntil) return;
 
   tracking = true;
 
   try {
     const history = readHistory();
 
-    const items = Object.values(
-      history
-    ).slice(
-      0,
-      MAX_TRACKED_ITEMS
-    );
+    const items = Object.values(history)
+      .filter(item => item?.name)
+      .slice(0, MAX_TRACKED_ITEMS);
 
-    if (!items.length) {
-      return;
-    }
+    if (!items.length) return;
 
     console.log(
       `[PRICE] Updating ${items.length} tracked items`
@@ -1592,13 +1795,12 @@ async function updateTrackedPrices() {
     let failed = 0;
 
     for (const item of items) {
-      if (!item?.name) continue;
+      if (Date.now() < blockedUntil) {
+        break;
+      }
 
       try {
-        await getPrice(
-          item.name
-        );
-
+        await getPrice(item.name);
         successful++;
 
       } catch (error) {
@@ -1611,19 +1813,19 @@ async function updateTrackedPrices() {
         );
 
         if (
-          /HTTP (401|403|429)/.test(
+          /HTTP (401|403|429)|temporarily unavailable/i.test(
             error.message
           )
         ) {
           console.warn(
-            "[PRICE] Tracking paused until next cycle."
+            "[PRICE] Tracking paused."
           );
 
           break;
         }
       }
 
-      await delay(2000);
+      await delay(5000);
     }
 
     console.log(
@@ -1644,11 +1846,23 @@ async function updateTrackedPrices() {
 function startTracking() {
   if (tracker) return;
 
-  const items = loadItems();
+  console.log(
+    `[PRICE] Using ItemSync database: ${loadItems().length} items`
+  );
 
   console.log(
-    `[PRICE] Using ItemSync database: ${items.length} items`
+    "[PRICE] Market source: Tradetopia"
   );
+
+  if (
+    process.env.GT_PRICE_TRACKING !== "true"
+  ) {
+    console.log(
+      "[PRICE] Automatic tracking disabled. On-demand price lookup enabled."
+    );
+
+    return;
+  }
 
   tracker = setInterval(
     () => {
@@ -1669,7 +1883,6 @@ function stopTracking() {
   if (!tracker) return;
 
   clearInterval(tracker);
-
   tracker = null;
 
   console.log(
