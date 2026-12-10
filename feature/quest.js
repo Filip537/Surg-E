@@ -1,15 +1,18 @@
 const {
   EmbedBuilder,
   ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle
+  StringSelectMenuBuilder,
+  AttachmentBuilder
 } = require("discord.js");
 
 const cheerio = require("cheerio");
+const { createCanvas, loadImage } = require("canvas");
 
 const DAILY_URL = "https://www.tradetopia.net/daily-quest";
 const EVENT_URL = "https://growtopiawiki.com/";
-const BIWEEKLY_URL = "https://growtopiawiki.com/w/Quests";
+
+const WL_EMOJI = "<:worldlock192x1922:1580433190646976562>";
+const GT_EMOJI = "<:growtoken:1580433340891398246>";
 
 const CACHE_DURATION = 5 * 60 * 1000;
 const REQUEST_TIMEOUT = 15000;
@@ -17,37 +20,79 @@ const REQUEST_TIMEOUT = 15000;
 const cache = new Map();
 const pending = new Map();
 
-function cleanText(text) {
-  return String(text || "")
+function cleanText(value) {
+  return String(value || "")
     .replace(/\u00a0/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function getGTDate() {
-  return new Intl.DateTimeFormat("en-CA", {
+function getGTDate(offset = 0) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/New_York",
     year: "numeric",
     month: "2-digit",
     day: "2-digit"
-  }).format(new Date());
+  }).formatToParts(new Date());
+
+  const year = Number(
+    parts.find(p => p.type === "year").value
+  );
+
+  const month = Number(
+    parts.find(p => p.type === "month").value
+  );
+
+  const day = Number(
+    parts.find(p => p.type === "day").value
+  );
+
+  const date = new Date(
+    Date.UTC(year, month - 1, day + offset)
+  );
+
+  return date.toISOString().slice(0, 10);
 }
 
-function getGTDisplayDate() {
+function getGTDisplayDate(offset = 0) {
   return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "America/New_York",
+    timeZone: "UTC",
     day: "numeric",
     month: "long",
     year: "numeric"
-  }).format(new Date());
+  }).format(
+    new Date(`${getGTDate(offset)}T12:00:00Z`)
+  );
+}
+
+function getOrdinal(number) {
+  if (number % 100 >= 11 && number % 100 <= 13) {
+    return `${number}th`;
+  }
+
+  return `${number}${
+    {
+      1: "st",
+      2: "nd",
+      3: "rd"
+    }[number % 10] || "th"
+  }`;
+}
+
+function getCalendarDate(offset = 0) {
+  const date = getGTDisplayDate(offset);
+
+  return date.replace(
+    /^\d+/,
+    value => getOrdinal(Number(value))
+  ).toUpperCase();
 }
 
 function getNextReset() {
-  const now = Date.now();
   const currentDate = getGTDate();
 
-  let low = now;
-  let high = now + 27 * 60 * 60 * 1000;
+  let low = Date.now();
+  let high = low + 27 * 60 * 60 * 1000;
 
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/New_York",
@@ -56,11 +101,22 @@ function getNextReset() {
     day: "2-digit"
   });
 
+  function formatDate(timestamp) {
+    const parts = formatter.formatToParts(
+      new Date(timestamp)
+    );
+
+    return ["year", "month", "day"]
+      .map(type =>
+        parts.find(p => p.type === type).value
+      )
+      .join("-");
+  }
+
   while (high - low > 1000) {
     const middle = Math.floor((low + high) / 2);
-    const date = formatter.format(new Date(middle));
 
-    if (date === currentDate) {
+    if (formatDate(middle) === currentDate) {
       low = middle;
     } else {
       high = middle;
@@ -98,45 +154,52 @@ async function fetchHTML(url) {
   }
 }
 
-async function getCached(key, loader, force = false) {
-  const existing = cache.get(key);
+async function getCached(key, loader) {
+  const date = getGTDate();
+  const cacheKey = `${key}:${date}`;
+  const existing = cache.get(cacheKey);
 
   if (
     existing &&
-    Date.now() - existing.timestamp < CACHE_DURATION &&
-    existing.date === getGTDate() &&
-    (!force || Date.now() - existing.timestamp < 30000)
+    Date.now() - existing.timestamp < CACHE_DURATION
   ) {
     return existing.data;
   }
 
-  if (pending.has(key)) {
-    return pending.get(key);
+  if (pending.has(cacheKey)) {
+    return pending.get(cacheKey);
   }
 
   const request = (async () => {
-    const requestDate = getGTDate();
     const data = await loader();
 
-    if (requestDate !== getGTDate()) {
-      throw new Error("Growtopia date changed during retrieval.");
+    if (date !== getGTDate()) {
+      throw new Error("Growtopia date changed.");
     }
 
-    cache.set(key, {
+    cache.set(cacheKey, {
       data,
-      timestamp: Date.now(),
-      date: requestDate
+      timestamp: Date.now()
     });
+
+    for (const [key, value] of cache) {
+      if (
+        Date.now() - value.timestamp >
+        CACHE_DURATION * 2
+      ) {
+        cache.delete(key);
+      }
+    }
 
     return data;
   })();
 
-  pending.set(key, request);
+  pending.set(cacheKey, request);
 
   try {
     return await request;
   } finally {
-    pending.delete(key);
+    pending.delete(cacheKey);
   }
 }
 
@@ -157,15 +220,12 @@ async function fetchDailyQuest() {
   }
 
   const questDate = cleanText(dateMatch[1]);
-  const expectedDate = getGTDisplayDate();
 
   if (
     questDate.toLowerCase() !==
-    expectedDate.toLowerCase()
+    getGTDisplayDate().toLowerCase()
   ) {
-    throw new Error(
-      `Outdated quest: ${questDate}`
-    );
+    throw new Error(`Outdated quest: ${questDate}`);
   }
 
   const items = [];
@@ -189,21 +249,11 @@ async function fetchDailyQuest() {
 
       if (cells.length < 2) return;
 
-      const name = cleanText(
-        cells.eq(0).text()
-      );
+      const name = cleanText(cells.eq(0).text());
 
       const amount = Number(
         cleanText(cells.eq(1).text())
           .replace(/,/g, "")
-      );
-
-      const price = cleanText(
-        cells.eq(2).text()
-      );
-
-      const cost = cleanText(
-        cells.eq(3).text()
       );
 
       if (
@@ -214,9 +264,7 @@ async function fetchDailyQuest() {
       ) {
         items.push({
           name,
-          amount,
-          price,
-          cost
+          amount
         });
       }
     });
@@ -224,363 +272,748 @@ async function fetchDailyQuest() {
 
   if (items.length !== 2) {
     throw new Error(
-      "Unable to retrieve both daily quest items."
+      "Unable to retrieve daily quest items."
     );
   }
 
   const totalMatch = pageText.match(
-    /Cost of the two items:\s*([\d,.]+\s*WL)/i
+    /Cost of the two items:\s*([\d,.]+)\s*WL/i
   );
 
   return {
     date: questDate,
     items,
-    totalCost: totalMatch
-      ? totalMatch[1]
-      : null,
-    reward: "1 Growtoken",
+    totalCost: totalMatch ? totalMatch[1] : null,
     reset: getNextReset(),
     updatedAt: Date.now()
   };
 }
 
-async function fetchEvents() {
+function normalizeCalendarText(text) {
+  return cleanText(text)
+    .toLowerCase()
+    .replace(
+      /(\d+)(st|nd|rd|th)\b/g,
+      "$1"
+    );
+}
+
+function resolveImageURL(value) {
+  if (!value) return null;
+
+  try {
+    const url = new URL(value, EVENT_URL);
+
+    if (url.protocol !== "https:") {
+      return null;
+    }
+
+    const hostname = url.hostname.toLowerCase();
+
+    if (
+      hostname !== "growtopiawiki.com" &&
+      !hostname.endsWith(".growtopiawiki.com") &&
+      hostname !== "static.wikia.nocookie.net"
+    ) {
+      return null;
+    }
+
+    return url.href;
+
+  } catch {
+    return null;
+  }
+}
+
+function extractEventStatus(text) {
+  const value = cleanText(text);
+
+  const patterns = [
+    /Live\s*[•·–—-]?\s*ends in\s*[^|]+/i,
+    /Ended\s+[^|]+?\s+ago/i,
+    /Starts in\s*[^|]+/i,
+    /Upcoming/i,
+    /All day/i,
+    /Tomorrow/i
+  ];
+
+  for (const pattern of patterns) {
+    const match = value.match(pattern);
+
+    if (match) {
+      return cleanText(match[0]).slice(0, 100);
+    }
+  }
+
+  return "";
+}
+
+function parseEventRow($, element) {
+  const row = $(element);
+  const text = cleanText(row.text());
+
+  if (!text || text.length > 500) {
+    return null;
+  }
+
+  const link = row.find("a").filter((_, item) => {
+    return cleanText($(item).text()).length > 0;
+  }).first();
+
+  const image = row.find("img").first();
+
+  let name = cleanText(link.text());
+
+  if (!name) {
+    name = cleanText(image.attr("alt"));
+  }
+
+  const status = extractEventStatus(text);
+
+  if (!name && status) {
+    name = cleanText(
+      text.replace(status, "")
+    );
+  }
+
+  if (
+    !name ||
+    name.length > 100 ||
+    /^(today|tomorrow|yesterday)$/i.test(name)
+  ) {
+    return null;
+  }
+
+  if (
+    !status &&
+    !image.length &&
+    !link.length
+  ) {
+    return null;
+  }
+
+  return {
+    name,
+    status,
+    image: resolveImageURL(
+      image.attr("data-src") ||
+      image.attr("src")
+    )
+  };
+}
+
+function findCalendarSection($, offset) {
+  const expected = normalizeCalendarText(
+    getGTDisplayDate(offset)
+  );
+
+  const candidates = $("*").filter((_, element) => {
+    const node = $(element);
+    const text = normalizeCalendarText(node.text());
+
+    return (
+      text.length < 100 &&
+      text.includes(expected) &&
+      !node.children().toArray().some(child =>
+        normalizeCalendarText(
+          $(child).text()
+        ).includes(expected)
+      )
+    );
+  }).toArray();
+
+  for (const candidate of candidates) {
+    let section = $(candidate);
+
+    for (let depth = 0; depth < 7; depth++) {
+      if (!section.length) break;
+
+      const text = normalizeCalendarText(
+        section.text()
+      );
+
+      const dateMatches = text.match(
+        /\b\d{1,2}\s+[a-z]+\s+\d{4}\b/g
+      ) || [];
+
+      const dates = [...new Set(dateMatches)];
+
+      if (
+        dates.some(date => date !== expected)
+      ) {
+        break;
+      }
+
+      const rows = section.find("li");
+
+      if (rows.length) {
+        const events = [];
+        const seen = new Set();
+
+        rows.each((_, row) => {
+          const event = parseEventRow($, row);
+
+          if (!event) return;
+
+          const key = event.name.toLowerCase();
+
+          if (seen.has(key)) return;
+
+          seen.add(key);
+          events.push(event);
+        });
+
+        if (events.length) {
+          return events;
+        }
+      }
+
+      section = section.parent();
+    }
+  }
+
+  return null;
+}
+
+async function fetchCalendar() {
   const html = await fetchHTML(EVENT_URL);
   const $ = cheerio.load(html);
 
   $("script, style, noscript").remove();
 
-  const active = [];
-  const seen = new Set();
+  const today = findCalendarSection($, 0);
+  const tomorrow = findCalendarSection($, 1);
 
-  $("*").each((_, element) => {
-    const node = $(element);
-
-    const directText = cleanText(
-      node.contents()
-        .filter((_, child) => child.type === "text")
-        .text()
-    );
-
-    if (
-      !/^Live\s*[•·-]?\s*ends in/i.test(directText)
-    ) {
-      return;
-    }
-
-    let parent = node.parent();
-    let name = "";
-
-    for (let depth = 0; depth < 4; depth++) {
-      if (!parent.length) break;
-
-      const image = parent.find("img").first();
-
-      name = cleanText(image.attr("alt"));
-
-      if (!name) {
-        name = cleanText(
-          parent.find("a").first().text()
-        );
-      }
-
-      if (!name) {
-        name = cleanText(
-          parent.text().replace(directText, "")
-        );
-      }
-
-      if (
-        name &&
-        name.length <= 80 &&
-        !/Live|Ended|Tomorrow|Yesterday/i.test(name)
-      ) {
-        break;
-      }
-
-      name = "";
-      parent = parent.parent();
-    }
-
-    if (!name) return;
-
-    const key = name.toLowerCase();
-
-    if (seen.has(key)) return;
-
-    seen.add(key);
-
-    active.push({
-      name,
-      remaining: directText.replace(
-        /^Live\s*[•·-]?\s*/i,
-        ""
-      )
-    });
-  });
-
-  if (!active.length) {
+  if (!today && !tomorrow) {
     throw new Error(
-      "No active events could be verified."
+      "Unable to locate dated calendar sections."
     );
   }
 
   return {
-    active,
+    today,
+    tomorrow,
     updatedAt: Date.now()
   };
 }
 
-function getItemEmoji(client, itemName) {
-  const normalize = value =>
-    String(value || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
-
-  const target = normalize(itemName);
-
-  if (!target) return "";
-
-  const emoji = client.application?.emojis?.cache?.find(
-    item => normalize(item.name) === target
+function roundedRect(ctx, x, y, width, height, radius) {
+  const r = Math.min(
+    radius,
+    width / 2,
+    height / 2
   );
 
-  return emoji ? `${emoji} ` : "";
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
 }
 
-function formatDailyQuest(result, client) {
-  if (result.status !== "fulfilled") {
-    return "Daily quest data is currently unavailable.";
+function fitText(ctx, text, maxWidth) {
+  let value = String(text || "");
+
+  if (ctx.measureText(value).width <= maxWidth) {
+    return value;
   }
 
-  return result.value.items.map(item => {
-    const emoji = getItemEmoji(
-      client,
-      item.name
-    );
+  while (
+    value.length > 1 &&
+    ctx.measureText(`${value}…`).width > maxWidth
+  ) {
+    value = value.slice(0, -1);
+  }
 
-    return (
-      `${emoji}**${item.name}**` +
-      ` — ×${item.amount.toLocaleString("en-US")}`
-    );
-  }).join("\n");
+  return `${value}…`;
 }
 
-function formatBiweeklyQuest(client) {
-  const emoji = getItemEmoji(
-    client,
-    "Soul Stone"
+async function loadEventIcon(url) {
+  if (!url) return null;
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(
+    () => controller.abort(),
+    5000
   );
-
-  return [
-    `${emoji}**Reward:** 1 Soul Stone`,
-    "**Duration:** 2 weeks",
-    "",
-    "Complete your assigned personal objectives.",
-    "Check your current tasks in-game."
-  ].join("\n");
-}
-
-function formatEvents(result) {
-  if (result.status !== "fulfilled") {
-    return "Live event data is currently unavailable.";
-  }
-
-  const events = result.value.active;
-
-  if (!events.length) {
-    return "No active events reported.";
-  }
-
-  return events.slice(0, 8).map(event =>
-    `**${event.name}**\n${event.remaining}`
-  ).join("\n\n").slice(0, 1024);
-}
-
-async function buildQuest(interaction, force = false) {
-  const client = interaction.client;
-
-  const [daily, events] = await Promise.allSettled([
-    getCached(
-      "daily",
-      fetchDailyQuest,
-      force
-    ),
-    getCached(
-      "events",
-      fetchEvents,
-      force
-    )
-  ]);
-
-  if (daily.status === "rejected") {
-    console.error(
-      "[QUEST DAILY]",
-      daily.reason.message
-    );
-  }
-
-  if (events.status === "rejected") {
-    console.error(
-      "[QUEST EVENTS]",
-      events.reason.message
-    );
-  }
 
   try {
-    if (client.application?.emojis) {
-      const lastFetch = cache.get("emojiFetch");
+    const response = await fetch(url, {
+      signal: controller.signal,
+      redirect: "error"
+    });
 
-      if (
-        !lastFetch ||
-        Date.now() - lastFetch.timestamp >
-          CACHE_DURATION
-      ) {
-        await client.application.emojis.fetch();
+    if (!response.ok) return null;
 
-        cache.set("emojiFetch", {
-          timestamp: Date.now()
-        });
-      }
+    const contentType =
+      response.headers.get("content-type") || "";
+
+    if (
+      !/^image\/(png|jpeg|webp|gif)/i.test(contentType)
+    ) {
+      return null;
     }
-  } catch (error) {
-    console.error(
-      "[QUEST EMOJIS]",
-      error.message
+
+    const reader = response.body.getReader();
+
+    const chunks = [];
+    let size = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      size += value.length;
+
+      if (size > 2 * 1024 * 1024) {
+        await reader.cancel();
+        return null;
+      }
+
+      chunks.push(Buffer.from(value));
+    }
+
+    return await loadImage(
+      Buffer.concat(chunks)
     );
+
+  } catch {
+    return null;
+
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function renderCalendar(events, offset) {
+  const visibleEvents = events.slice(0, 12);
+
+  const width = 1100;
+  const rowHeight = 78;
+
+  const height =
+    105 +
+    visibleEvents.length * rowHeight +
+    30;
+
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+
+  ctx.imageSmoothingEnabled = false;
+
+  roundedRect(
+    ctx,
+    0,
+    0,
+    width,
+    height,
+    22
+  );
+
+  ctx.fillStyle = "#10363D";
+  ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+
+  ctx.fillStyle = "rgba(255,255,255,0.025)";
+
+  for (let y = 18; y < height; y += 32) {
+    for (let x = 18; x < width; x += 32) {
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  const dailyAvailable =
-    daily.status === "fulfilled";
+  ctx.restore();
 
-  const growtokenEmoji = getItemEmoji(
-    client,
-    "Growtoken"
+  ctx.strokeStyle = "#287BA0";
+  ctx.lineWidth = 3;
+
+  roundedRect(
+    ctx,
+    2,
+    2,
+    width - 4,
+    height - 4,
+    22
   );
 
-  const worldLockEmoji = getItemEmoji(
-    client,
-    "World Lock"
+  ctx.stroke();
+
+  ctx.font = "bold 29px sans-serif";
+  ctx.fillStyle = "#DCE8F2";
+  ctx.textBaseline = "middle";
+
+  ctx.fillText(
+    getCalendarDate(offset),
+    30,
+    45
   );
 
-  const reward = dailyAvailable
-    ? `${growtokenEmoji}**1 Growtoken**`
-    : "Unavailable";
+  const dayLabel = offset === 0
+    ? "Today"
+    : "Tomorrow";
 
-  const cost = dailyAvailable
-    ? daily.value.totalCost
-      ? `${worldLockEmoji}**${daily.value.totalCost}**`
-      : "Unknown"
-    : "Unavailable";
+  ctx.font = "bold 23px sans-serif";
 
-  const embed = new EmbedBuilder()
+  const badgeWidth =
+    ctx.measureText(dayLabel).width + 36;
+
+  roundedRect(
+    ctx,
+    width - badgeWidth - 24,
+    20,
+    badgeWidth,
+    48,
+    24
+  );
+
+  ctx.fillStyle = "#12628D";
+  ctx.fill();
+
+  ctx.fillStyle = "#FFFFFF";
+
+  ctx.fillText(
+    dayLabel,
+    width - badgeWidth - 6,
+    44
+  );
+
+  const icons = await Promise.all(
+    visibleEvents.map(event =>
+      loadEventIcon(event.image)
+    )
+  );
+
+  visibleEvents.forEach((event, index) => {
+    const y = 100 + index * rowHeight;
+    const icon = icons[index];
+
+    ctx.fillStyle = "#EAF4F8";
+
+    ctx.beginPath();
+    ctx.arc(32, y + 32, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    let nameX = 55;
+
+    if (icon) {
+      const scale = Math.min(
+        58 / icon.width,
+        58 / icon.height
+      );
+
+      const iconWidth = icon.width * scale;
+      const iconHeight = icon.height * scale;
+
+      ctx.drawImage(
+        icon,
+        55 + (58 - iconWidth) / 2,
+        y + (64 - iconHeight) / 2,
+        iconWidth,
+        iconHeight
+      );
+
+      nameX = 130;
+    }
+
+    const status = event.status || (
+      offset === 1
+        ? "Scheduled"
+        : "Listed"
+    );
+
+    ctx.font = "bold 21px sans-serif";
+
+    const statusText = fitText(
+      ctx,
+      status,
+      420
+    );
+
+    const statusWidth =
+      ctx.measureText(statusText).width + 30;
+
+    const statusX =
+      width - statusWidth - 28;
+
+    ctx.font = "bold 27px sans-serif";
+    ctx.fillStyle = "#8CD4E0";
+
+    ctx.fillText(
+      fitText(
+        ctx,
+        event.name,
+        statusX - nameX - 20
+      ),
+      nameX,
+      y + 32
+    );
+
+    let background = "#D8E9F4";
+    let foreground = "#24536D";
+
+    if (/^live/i.test(status)) {
+      background = "#FFF0C6";
+      foreground = "#8C421B";
+
+    } else if (/^ended/i.test(status)) {
+      background = "#FFDCE2";
+      foreground = "#9A2530";
+    }
+
+    roundedRect(
+      ctx,
+      statusX,
+      y + 10,
+      statusWidth,
+      44,
+      22
+    );
+
+    ctx.fillStyle = background;
+    ctx.fill();
+
+    ctx.font = "bold 21px sans-serif";
+    ctx.fillStyle = foreground;
+
+    ctx.fillText(
+      statusText,
+      statusX + 15,
+      y + 32
+    );
+  });
+
+  return canvas.toBuffer("image/png");
+}
+
+function buildMenu(selected) {
+  return new ActionRowBuilder()
+    .addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId("quest:select")
+        .setPlaceholder("Select a quest or event category")
+        .addOptions(
+          {
+            label: "Daily Quest",
+            description: "Today's required items and rewards",
+            value: "daily",
+            default: selected === "daily"
+          },
+          {
+            label: "Today's Events",
+            description: "Current Growtopia event calendar",
+            value: "today",
+            default: selected === "today"
+          },
+          {
+            label: "Tomorrow's Events",
+            description: "Upcoming events for the next day",
+            value: "tomorrow",
+            default: selected === "tomorrow"
+          }
+        )
+    );
+}
+
+function baseEmbed(interaction, title, offset = 0) {
+  return new EmbedBuilder()
     .setColor("#57F287")
-    .setTitle("GrowBuddy | Quest Tracker")
+    .setTitle(`GrowBuddy | ${title}`)
     .setThumbnail(
-      client.user.displayAvatarURL({
+      interaction.client.user.displayAvatarURL({
         size: 256
       })
     )
     .setDescription(
-      `**${getGTDisplayDate()}**\n` +
-      "Growtopia Time (GT)"
+      `**${getGTDisplayDate(offset)}** • Growtopia Time`
     )
-    .addFields(
-      {
-        name: "━━━━━━━━━━━━━━━━━━━━",
-        value: "**__Daily Quest__**",
-        inline: false
-      },
+    .setFooter({
+      text: "GrowBuddy • Quest & Event Tracker"
+    });
+}
+
+async function buildDailyPage(interaction) {
+  const embed = baseEmbed(
+    interaction,
+    "Daily Quest"
+  );
+
+  try {
+    const data = await getCached(
+      "daily",
+      fetchDailyQuest
+    );
+
+    const items = data.items.map(item =>
+      `**${item.amount.toLocaleString("en-US")}×** ${item.name}`
+    ).join("\n");
+
+    embed.addFields(
       {
         name: "Required Items",
-        value: formatDailyQuest(
-          daily,
-          client
-        ),
+        value: items,
         inline: false
       },
       {
         name: "Reward",
-        value: reward,
+        value: `${GT_EMOJI} **1 Growtoken**`,
         inline: true
       },
       {
         name: "Estimated Cost",
-        value: cost,
+        value: data.totalCost
+          ? `${WL_EMOJI} **${data.totalCost} WL**`
+          : "Unavailable",
         inline: true
       },
       {
         name: "Next Reset",
-        value: `<t:${getNextReset()}:R>`,
-        inline: true
-      },
-      {
-        name: "━━━━━━━━━━━━━━━━━━━━",
-        value: "**__Bi-Weekly Quest__**",
-        inline: false
-      },
-      {
-        name: "Soul Stone Quest",
-        value: formatBiweeklyQuest(client),
-        inline: false
-      },
-      {
-        name: "━━━━━━━━━━━━━━━━━━━━",
-        value: "**__Current Events__**",
-        inline: false
-      },
-      {
-        name: "Active Events",
-        value: formatEvents(events),
+        value: `<t:${data.reset}:R>`,
         inline: false
       }
-    )
-    .setFooter({
-      text: "GrowBuddy • Community Quest & Event Data",
-      iconURL: client.user.displayAvatarURL()
-    })
-    .setTimestamp();
-
-  const row = new ActionRowBuilder()
-    .addComponents(
-      new ButtonBuilder()
-        .setCustomId("quest:refresh")
-        .setLabel("Refresh")
-        .setStyle(ButtonStyle.Secondary),
-
-      new ButtonBuilder()
-        .setLabel("Daily Quest")
-        .setURL(DAILY_URL)
-        .setStyle(ButtonStyle.Link),
-
-      new ButtonBuilder()
-        .setLabel("Bi-Weekly Quest")
-        .setURL(BIWEEKLY_URL)
-        .setStyle(ButtonStyle.Link),
-
-      new ButtonBuilder()
-        .setLabel("Event Calendar")
-        .setURL(EVENT_URL)
-        .setStyle(ButtonStyle.Link)
     );
+
+    embed.setFooter({
+      text: "GrowBuddy • Source: Tradetopia"
+    });
+
+    embed.setTimestamp(data.updatedAt);
+
+  } catch (error) {
+    console.error(
+      "[QUEST DAILY]",
+      error.message
+    );
+
+    embed.addFields({
+      name: "Daily Quest",
+      value: "Today's quest data is currently unavailable."
+    });
+  }
 
   return {
     embeds: [embed],
-    components: [row]
+    components: [buildMenu("daily")],
+    attachments: [],
+    files: []
   };
+}
+
+async function buildEventPage(interaction, page) {
+  const offset = page === "tomorrow" ? 1 : 0;
+
+  const title = offset === 1
+    ? "Tomorrow's Events"
+    : "Today's Events";
+
+  const embed = baseEmbed(
+    interaction,
+    title,
+    offset
+  );
+
+  try {
+    const calendar = await getCached(
+      "calendar",
+      fetchCalendar
+    );
+
+    const events = offset === 1
+      ? calendar.tomorrow
+      : calendar.today;
+
+    if (!events || !events.length) {
+      throw new Error(
+        "No verified calendar entries for this date."
+      );
+    }
+
+    const buffer = await renderCalendar(
+      events,
+      offset
+    );
+
+    const filename = offset === 1
+      ? "tomorrow-events.png"
+      : "today-events.png";
+
+    const attachment = new AttachmentBuilder(
+      buffer,
+      {
+        name: filename
+      }
+    );
+
+    embed.setImage(
+      `attachment://${filename}`
+    );
+
+    embed.setFooter({
+      text: "GrowBuddy • Source: Growtopia Wiki"
+    });
+
+    embed.setTimestamp(calendar.updatedAt);
+
+    return {
+      embeds: [embed],
+      components: [buildMenu(page)],
+      attachments: [],
+      files: [attachment]
+    };
+
+  } catch (error) {
+    console.error(
+      "[QUEST CALENDAR]",
+      error.message
+    );
+
+    embed.addFields({
+      name: "Event Calendar",
+      value:
+        "Unable to verify events for this date.\n" +
+        `[View Growtopia Calendar](${EVENT_URL})`
+    });
+
+    return {
+      embeds: [embed],
+      components: [buildMenu(page)],
+      attachments: [],
+      files: []
+    };
+  }
+}
+
+async function buildPage(interaction, page) {
+  if (
+    page === "today" ||
+    page === "tomorrow"
+  ) {
+    return await buildEventPage(
+      interaction,
+      page
+    );
+  }
+
+  return await buildDailyPage(interaction);
 }
 
 async function execute(interaction) {
   await interaction.deferReply();
 
   try {
-    const payload = await buildQuest(
-      interaction
+    const payload = await buildPage(
+      interaction,
+      "daily"
     );
 
-    return await interaction.editReply(
-      payload
-    );
+    return await interaction.editReply(payload);
 
   } catch (error) {
     console.error(
@@ -589,17 +1022,26 @@ async function execute(interaction) {
     );
 
     return await interaction.editReply({
-      content:
-        "Unable to retrieve Growtopia quest information.",
+      content: "Unable to load the quest tracker.",
       embeds: [],
-      components: []
+      components: [],
+      attachments: []
     });
   }
 }
 
 async function handleButton(interaction) {
   if (
-    interaction.customId !== "quest:refresh"
+    interaction.customId !== "quest:select" ||
+    !interaction.isStringSelectMenu()
+  ) {
+    return;
+  }
+
+  const page = interaction.values[0];
+
+  if (
+    !["daily", "today", "tomorrow"].includes(page)
   ) {
     return;
   }
@@ -607,24 +1049,21 @@ async function handleButton(interaction) {
   await interaction.deferUpdate();
 
   try {
-    const payload = await buildQuest(
+    const payload = await buildPage(
       interaction,
-      true
+      page
     );
 
-    return await interaction.editReply(
-      payload
-    );
+    return await interaction.editReply(payload);
 
   } catch (error) {
     console.error(
-      "[QUEST REFRESH]",
+      "[QUEST SELECT]",
       error
     );
 
     return await interaction.followUp({
-      content:
-        "Unable to refresh quest information.",
+      content: "Unable to load this category.",
       ephemeral: true
     });
   }
