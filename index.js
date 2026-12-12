@@ -20,6 +20,7 @@ const farm = require("./feature/farm.js");
 const sets = require("./feature/sets.js");
 const quest = require("./feature/quest.js");
 const price = require("./feature/price.js");
+const gacha = require("./feature/gacha.js");
 
 const client = new Client({
   intents: [
@@ -61,6 +62,7 @@ function buildHelpMenu() {
       "**Simulators**",
       "`/surgery`: Start the surgery simulator.",
       "`/crime`: Start the crimefighting simulator.",
+      "`/gacha`: Test your luck with Growtopia gacha items.",
       "`/train-e`: Practice surgery with guidance.",
       "`/surgguide`: View surgery treatment guides.",
       "",
@@ -120,6 +122,10 @@ client.on(Events.InteractionCreate, async interaction => {
         return await farm.autocomplete(interaction);
       }
 
+      if (interaction.commandName === "gacha") {
+        return await gacha.autocomplete(interaction);
+      }
+
       if (interaction.commandName === "price") {
         return await price.autocomplete(interaction);
       }
@@ -143,6 +149,13 @@ client.on(Events.InteractionCreate, async interaction => {
       interaction.isStringSelectMenu() ||
       interaction.isChannelSelectMenu()
     ) {
+      if (
+        interaction.isButton() &&
+        interaction.customId.startsWith("gacha:")
+      ) {
+        return await gacha.handleButton(interaction);
+      }
+
       if (interaction.customId.startsWith("task:")) {
         return await task.handleButton(interaction);
       }
@@ -196,6 +209,9 @@ client.on(Events.InteractionCreate, async interaction => {
       ) ?? false;
 
     switch (interaction.commandName) {
+      case "gacha":
+        return await gacha.execute(interaction);
+
       case "crime":
         return await crime.execute(interaction);
 
