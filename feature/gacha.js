@@ -992,166 +992,6 @@ function buildButtons(key, userId) {
   );
 }
 
-function buildSingleResult(
-  interaction,
-  key,
-  gacha,
-  rewards
-) {
-  const gachaItem = findItem(gacha.name);
-
-  const mainEmbed = new EmbedBuilder()
-    .setColor(gacha.color)
-    .setAuthor({
-      name: interaction.user.username,
-      iconURL: interaction.user.displayAvatarURL()
-    })
-    .setTitle(gacha.name)
-    .setDescription(
-      [
-        `**${gacha.event}**`,
-        "",
-        `You opened a **${gacha.name}**!`,
-        "",
-        `You received **${rewards.length} reward${rewards.length === 1 ? "" : "s"}**.`
-      ].join("\n")
-    )
-    .setTimestamp();
-
-  const thumbnail = getIcon(gachaItem);
-
-  if (thumbnail) {
-    mainEmbed.setThumbnail(thumbnail);
-  }
-
-  const rewardEmbeds = rewards.map(
-    (reward, index) => {
-      const embed = new EmbedBuilder()
-        .setColor(gacha.color)
-        .setAuthor({
-          name: `Reward ${index + 1}`
-        })
-        .setDescription(
-          `**${reward.amount.toLocaleString()} × ${reward.name}**`
-        );
-
-      const icon = getIcon(reward.item);
-
-      if (icon) {
-        embed.setThumbnail(icon);
-      }
-
-      return embed;
-    }
-  );
-
-  if (rewardEmbeds.length) {
-    rewardEmbeds[
-      rewardEmbeds.length - 1
-    ].setFooter({
-      text: "GrowBuddy • Luck Simulator • Estimated drop rates"
-    });
-  }
-
-  return {
-    embeds: [
-      mainEmbed,
-      ...rewardEmbeds
-    ],
-    components: [
-      buildButtons(key, interaction.user.id)
-    ],
-    allowedMentions: {
-      parse: []
-    }
-  };
-}
-
-function buildBulkResult(
-  interaction,
-  key,
-  gacha,
-  rewards,
-  amount
-) {
-  const gachaItem = findItem(gacha.name);
-  const grouped = aggregateRewards(rewards);
-
-  const totalItems = grouped.reduce(
-    (sum, reward) => sum + reward.total,
-    0
-  );
-
-  const lines = grouped.map(
-    reward =>
-      `**${reward.total.toLocaleString()} ×** ${reward.name}`
-  );
-
-  const embed = new EmbedBuilder()
-    .setColor(gacha.color)
-    .setAuthor({
-      name: interaction.user.username,
-      iconURL: interaction.user.displayAvatarURL()
-    })
-    .setTitle(
-      `Opening ${amount} × ${gacha.name}`
-    )
-    .setDescription(
-      [
-        `**${gacha.event}**`,
-        "",
-        "**__Rewards__**",
-        "",
-        ...lines,
-        "",
-        `**Total drops:** ${rewards.length}`,
-        `**Total items:** ${totalItems.toLocaleString()}`,
-        `**Unique items:** ${grouped.length}`
-      ].join("\n")
-    )
-    .setFooter({
-      text: "GrowBuddy • Luck Simulator • Estimated drop rates"
-    })
-    .setTimestamp();
-
-  const thumbnail = getIcon(gachaItem);
-
-  if (thumbnail) {
-    embed.setThumbnail(thumbnail);
-  }
-
-  const highlightEmbeds = grouped
-    .slice(0, 3)
-    .map(reward => {
-      const highlight = new EmbedBuilder()
-        .setColor(gacha.color)
-        .setDescription(
-          `**${reward.total.toLocaleString()} × ${reward.name}**`
-        );
-
-      const icon = getIcon(reward.item);
-
-      if (icon) {
-        highlight.setThumbnail(icon);
-      }
-
-      return highlight;
-    });
-
-  return {
-    embeds: [
-      embed,
-      ...highlightEmbeds
-    ],
-    components: [
-      buildButtons(key, interaction.user.id)
-    ],
-    allowedMentions: {
-      parse: []
-    }
-  };
-}
-
 function buildResult(
   interaction,
   key,
@@ -1164,24 +1004,44 @@ function buildResult(
     amount
   );
 
-  if (amount === 1) {
-    return buildSingleResult(
-      interaction,
-      key,
-      gacha,
-      rewards
-    );
-  }
+  const grouped = aggregateRewards(rewards);
 
-  return buildBulkResult(
-    interaction,
-    key,
-    gacha,
-    rewards,
-    amount
+  const lines = grouped.map(
+    reward =>
+      `↳ ${reward.total.toLocaleString()} × **${reward.name}**`
   );
-}
 
+  const embed = new EmbedBuilder()
+    .setColor(0x8B4513)
+    .setTitle(gacha.name)
+    .setThumbnail(
+      interaction.client.user.displayAvatarURL()
+    )
+    .setDescription([
+      `-# ${gacha.event}`,
+      "",
+      `**${interaction.user.displayName}** opened ${amount} × **${gacha.name}**.`,
+      "",
+      "**__Rewards__**",
+      ...lines
+    ].join("\n"))
+    .setFooter({
+      text: "GrowBuddy • Simulated drops"
+    });
+
+  return {
+    embeds: [embed],
+    components: [
+      buildButtons(
+        key,
+        interaction.user.id
+      )
+    ],
+    allowedMentions: {
+      parse: []
+    }
+  };
+}
 function buildError(message) {
   return {
     embeds: [
