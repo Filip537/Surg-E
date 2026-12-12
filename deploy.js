@@ -22,6 +22,17 @@ const maladies = [
 ];
 
 const commands = [
+    new SlashCommandBuilder()
+    .setName("gacha")
+    .setDescription("Test your luck with Growtopia gacha items")
+    .setDMPermission(false)
+    .addStringOption(option =>
+      option
+        .setName("item")
+        .setDescription("Select a Growtopia gacha item")
+        .setRequired(true)
+        .setAutocomplete(true)
+    ),
   new SlashCommandBuilder()
   .setName("price")
   .setDescription("Check Growtopia item prices and market history")
