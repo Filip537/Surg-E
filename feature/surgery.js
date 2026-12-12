@@ -55,6 +55,7 @@ function getWeatherBackground() {
 
 const sessions = new Map();
 const publicPanels = new Map();
+const pendingSurgeries = new Map();
 let maladies = {};
 let started = false;
 
@@ -4109,7 +4110,50 @@ if (isActive(existing)) {
       });
     }
   }
+if (interaction.commandName === "surgery") {
+  const id = randomUUID();
 
+  pendingSurgeries.set(id, {
+    userId,
+    guildId,
+    target,
+    selectedMalady,
+    expiresAt: Date.now() + 5 * 60 * 1000
+  });
+
+  const timer = setTimeout(() => {
+    pendingSurgeries.delete(id);
+  }, 5 * 60 * 1000);
+
+  timer.unref();
+
+  const embed = new EmbedBuilder()
+    .setColor("#57F287")
+    .setTitle("Ready to perform surgery?")
+    .setThumbnail(
+      interaction.client.user.displayAvatarURL()
+    )
+    .setDescription(
+      "A patient is waiting for you, Doctor!\n\n" +
+      "Keep in mind that every failed surgery will require you to use " +
+      "<:legalbriefs:1581243646202609664> **1 Legal Brief** before you can perform another surgery. " +
+      "After **3 failed surgeries**, you'll have to wait **2 hours** before operating again.\n\n" +
+      "Good luck, and try to keep your patient alive!"
+    );
+
+  const row = new ActionRowBuilder()
+    .addComponents(
+      new ButtonBuilder()
+        .setCustomId(`surg:start:${id}`)
+        .setLabel("Start Surgery")
+        .setStyle(ButtonStyle.Success)
+    );
+
+  return interaction.reply({
+    embeds: [embed],
+    components: [row]
+  });
+}
   let patient;
 
   try {
@@ -4181,6 +4225,104 @@ async function handleButton(interaction) {
   }
 
   const parts = interaction.customId.split(":");
+  if (parts[1] === "start") {
+  const pending = pendingSurgeries.get(parts[2]);
+
+  if (!pending || pending.expiresAt < Date.now()) {
+    pendingSurgeries.delete(parts[2]);
+
+    return interaction.reply({
+      content: "This surgery request has expired. Use /surgery again.",
+      ephemeral: true
+    });
+  }
+
+  if (
+    pending.userId !== interaction.user.id ||
+    pending.guildId !== interaction.guildId
+  ) {
+    return interaction.reply({
+      content: "Only the doctor who requested this surgery can start it.",
+      ephemeral: true
+    });
+  }
+
+  if (
+    isActive(sessions.get(interaction.user.id)) ||
+    require("./examination.js").isExamActive(
+      interaction.guildId,
+      interaction.user.id
+    )
+  ) {
+    return interaction.reply({
+      content: "Complete your active surgery or examination first.",
+      ephemeral: true
+    });
+  }
+
+  pendingSurgeries.delete(parts[2]);
+
+  let patient;
+
+  try {
+    const record = pending.target
+      ? getMalady(interaction.guildId, pending.target.id)
+      : null;
+
+    if (pending.target && (
+      !record ||
+      record.cured ||
+      activePatient(interaction.guildId, pending.target.id)
+    )) {
+      return interaction.update({
+        content: "This patient is no longer available for surgery.",
+        embeds: [],
+        components: []
+      });
+    }
+
+    patient = createPatient(
+      interaction.user.id,
+      interaction.user.username,
+      interaction.guildId,
+      pending.target,
+      record,
+      pending.selectedMalady
+    );
+
+    patient.busy = true;
+    sessions.set(interaction.user.id, patient);
+
+    await interaction.deferUpdate();
+
+    const message = await updatePanel(interaction, patient);
+
+    patient.messageId = message.id;
+    patient.channelId = message.channelId;
+  } catch (error) {
+    if (sessions.get(interaction.user.id) === patient) {
+      sessions.delete(interaction.user.id);
+    }
+
+    console.error("[SURGERY START]", error);
+
+    const payload = {
+      content: "Unable to start surgery.",
+      embeds: [],
+      components: []
+    };
+
+    if (interaction.deferred || interaction.replied) {
+      await interaction.editReply(payload).catch(() => {});
+    } else {
+      await interaction.update(payload).catch(() => {});
+    }
+  } finally {
+    if (patient) patient.busy = false;
+  }
+
+  return;
+}
 if (parts[1] === "claim") {
   const panel = publicPanels.get(parts[2]);
   const userId = interaction.user.id;
