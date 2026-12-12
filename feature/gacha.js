@@ -799,7 +799,7 @@ function getGacha(value) {
 
 function findItem(name) {
   try {
-    return farm.findItem(name);
+    return farm.findItem(name) || null;
   } catch (error) {
     return null;
   }
@@ -828,10 +828,6 @@ function resolveRewards(gacha) {
   const rewards = [];
 
   for (const reward of gacha.rewards) {
-    const item = findItem(reward[0]);
-
-    if (!item) continue;
-
     if (
       !Number.isInteger(reward[1]) ||
       reward[1] < 1 ||
@@ -841,10 +837,12 @@ function resolveRewards(gacha) {
       continue;
     }
 
+    const item = findItem(reward[0]);
+
     rewards.push({
-      name: item.name,
-      id: Number(item.id),
-      item,
+      name: item?.name || reward[0],
+      id: item ? Number(item.id) : null,
+      item: item || null,
       amount: reward[1],
       weight: reward[2]
     });
@@ -852,7 +850,6 @@ function resolveRewards(gacha) {
 
   return rewards;
 }
-
 function rollReward(rewards) {
   if (!rewards.length) {
     throw new Error("No valid rewards available.");
@@ -941,7 +938,7 @@ function aggregateRewards(rewards) {
   const grouped = new Map();
 
   for (const reward of rewards) {
-    const key = reward.id;
+const key = reward.id ?? normalize(reward.name);
 
     if (!grouped.has(key)) {
       grouped.set(key, {
