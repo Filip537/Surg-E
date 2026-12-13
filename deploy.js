@@ -23,6 +23,10 @@ const maladies = [
 
 const commands = [
     new SlashCommandBuilder()
+    .setName("duolingo")
+    .setDescription("Learn and practice a language")
+    .setDMPermission(false),
+    new SlashCommandBuilder()
     .setName("gacha")
     .setDescription("Test your luck with Growtopia gacha items")
     .setDMPermission(false)
