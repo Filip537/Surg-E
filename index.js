@@ -21,6 +21,7 @@ const sets = require("./feature/sets.js");
 const quest = require("./feature/quest.js");
 const price = require("./feature/price.js");
 const gacha = require("./feature/gacha.js");
+const duolingo = require("./duolingo/duolingo.js");
 
 const client = new Client({
   intents: [
@@ -65,6 +66,9 @@ function buildHelpMenu() {
       "`/gacha`: Test your luck with Growtopia gacha items.",
       "`/train-e`: Practice surgery with guidance.",
       "`/surgguide`: View surgery treatment guides.",
+      "",
+      "**Learning**",
+      "`/duolingo`: Learn and practice a language.",
       "",
       "**Malady System**",
       "`/malady`: Scan a member for active maladies.",
@@ -114,6 +118,27 @@ client.once(Events.ClientReady, readyClient => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId.startsWith("duo:")
+    ) {
+      return await duolingo.handleModal(interaction);
+    }
+
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("duo:")
+    ) {
+      return await duolingo.handleButton(interaction);
+    }
+
+    if (
+      interaction.isStringSelectMenu() &&
+      interaction.customId.startsWith("duo:")
+    ) {
+      return await duolingo.handleSelectMenu(interaction);
+    }
+
     if (interaction.isAutocomplete()) {
       if (
         interaction.commandName === "break" ||
@@ -209,6 +234,9 @@ client.on(Events.InteractionCreate, async interaction => {
       ) ?? false;
 
     switch (interaction.commandName) {
+      case "duolingo":
+        return await duolingo.execute(interaction);
+
       case "gacha":
         return await gacha.execute(interaction);
 
