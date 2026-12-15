@@ -23,6 +23,13 @@ const maladies = [
 
 const commands = [
   new SlashCommandBuilder()
+
+    .setName("duolingo")
+
+    .setDescription("Learn languages through interactive lessons")
+
+    .setDMPermission(false),
+  new SlashCommandBuilder()
   .setName("price")
   .setDescription("Check Growtopia item prices and market history")
   .addStringOption(option =>
