@@ -7,7 +7,12 @@ const lessons = require('./lessons');
 const dashboard = require('./dashboard');
 const { normalize } = require('./questions');
 const { passAccuracy } = require('./config');
-const { embed, button, row, bar, ButtonStyle } = require('./renderer');
+const {
+  canvasView,
+  button,
+  row,
+  ButtonStyle
+} = require('./renderer');
 
 function homeId(i) { return `duo:${i.user.id}:home`; }
 function sessionId(s, action, value = '') {
@@ -15,33 +20,184 @@ function sessionId(s, action, value = '') {
 }
 function questionView(i, s) {
   const q = s.questions[s.index];
-  const instructions = {
-    choice: 'Choose the meaning.', reverse: 'Choose the matching phrase.',
-    written: 'Type the matching phrase in your course language.',
-    truefalse: 'Is this translation correct?', blank: 'Choose the missing word.',
-    arrange: 'Arrange the words to match the meaning.'
-  };
-  const components = [];
-  let extra = '';
-  if (s.feedback) {
-    extra = `\n\n${s.feedback.correct ? '✅ Correct' : '❌ Not quite'}\n${q.explanation}`;
-    components.push(row(button(sessionId(s, 'next'), 'Continue', ButtonStyle.Success)));
-  } else if (q.type === 'written') {
-    components.push(row(button(sessionId(s, 'write'), 'Type answer', ButtonStyle.Primary)));
-  } else if (q.type === 'arrange') {
-    extra = `\n\n**Your answer:** ${s.selected.map(n => q.tokens[n]).join(' ') || '—'}`;
-    const available = q.tokens.map((word, n) => ({ word, n })).filter(t => !s.selected.includes(t.n));
-    for (let n = 0; n < available.length; n += 5) {
-      components.push(row(...available.slice(n, n + 5).map(t => button(sessionId(s, 'token', t.n), t.word))));
-    }
-    components.push(row(button(sessionId(s, 'reset'), 'Clear'), button(sessionId(s, 'check'), 'Check', ButtonStyle.Success).setDisabled(s.selected.length !== q.tokens.length)));
-  } else {
-    components.push(row(...q.choices.slice(0, 2).map((choice,n) => button(sessionId(s, 'answer', n), choice.slice(0,80)))));
-    if (q.choices.length > 2) components.push(row(...q.choices.slice(2).map((choice,n) => button(sessionId(s, 'answer', n + 2), choice.slice(0,80)))));
-  }
-  components.push(row(button(sessionId(s, 'quit'), 'Exit lesson')));
   const course = courses[s.language];
-  return { embeds: [embed(i, `${course.emoji} ${course.name}`, `${bar(s.index, s.questions.length)}\n${s.index + 1}/${s.questions.length} · ${s.mode}\n\n${instructions[q.type]}\n\n**${q.prompt}**${q.hint && !s.feedback ? `\n*${q.hint}*` : ''}${extra}`)], components };
+
+  const instructions = {
+    choice: 'Choose the correct meaning',
+    reverse: 'Choose the matching phrase',
+    written: 'Write the correct translation',
+    truefalse: 'Is this translation correct?',
+    blank: 'Choose the missing word',
+    arrange: 'Arrange the words correctly'
+  };
+
+  const components = [];
+
+  const blocks = [
+    {
+      value: instructions[q.type] || 'Answer the question',
+      size: 28,
+      bold: true
+    },
+    {
+      value: q.prompt,
+      size: 38,
+      bold: true,
+      type: 'success'
+    }
+  ];
+
+  if (q.hint && !s.feedback) {
+    blocks.push({
+      value: `Hint: ${q.hint}`,
+      size: 21
+    });
+  }
+
+  if (s.feedback) {
+    blocks.push({
+      value: s.feedback.correct
+        ? 'Excellent! Correct answer.'
+        : 'Not quite! Keep practising.',
+      size: 30,
+      bold: true,
+      type: s.feedback.correct ? 'success' : 'error'
+    });
+
+    blocks.push({
+      value: `Correct answer: ${q.answer}`,
+      bold: true
+    });
+
+    if (q.explanation) {
+      blocks.push({
+        value: q.explanation
+      });
+    }
+
+    components.push(
+      row(
+        button(
+          sessionId(s, 'next'),
+          'Continue',
+          ButtonStyle.Success
+        )
+      )
+    );
+
+  } else if (q.type === 'written') {
+    blocks.push({
+      value: 'Press Type Answer to enter your translation.'
+    });
+
+    components.push(
+      row(
+        button(
+          sessionId(s, 'write'),
+          'Type Answer',
+          ButtonStyle.Primary
+        )
+      )
+    );
+
+  } else if (q.type === 'arrange') {
+    const answer = s.selected
+      .map(n => q.tokens[n])
+      .join(' ');
+
+    blocks.push({
+      value: `Your answer:\n${answer || 'Select words below'}`,
+      bold: true
+    });
+
+    const available = q.tokens
+      .map((word, n) => ({ word, n }))
+      .filter(t => !s.selected.includes(t.n));
+
+    blocks.push({
+      value: `Word bank:\n${available.map(t => t.word).join('   ·   ') || 'All words selected'}`
+    });
+
+    const wordButtons = available.slice(0, 15);
+
+    for (let n = 0; n < wordButtons.length; n += 5) {
+      components.push(
+        row(
+          ...wordButtons.slice(n, n + 5).map(t =>
+            button(
+              sessionId(s, 'token', t.n),
+              String(t.word).slice(0, 80)
+            )
+          )
+        )
+      );
+    }
+
+    components.push(
+      row(
+        button(sessionId(s, 'reset'), 'Clear'),
+        button(
+          sessionId(s, 'check'),
+          'Check Answer',
+          ButtonStyle.Success
+        ).setDisabled(
+          s.selected.length !== q.tokens.length
+        )
+      )
+    );
+
+  } else {
+    const choices = q.choices || [];
+
+    blocks.push({
+      value: choices.map((choice, n) =>
+        `${String.fromCharCode(65 + n)}. ${choice}`
+      ).join('\n\n'),
+      size: 26
+    });
+
+    for (let n = 0; n < choices.length && n < 20; n += 5) {
+      components.push(
+        row(
+          ...choices.slice(n, n + 5).map((choice, offset) => {
+            const index = n + offset;
+
+            return button(
+              sessionId(s, 'answer', index),
+              `${String.fromCharCode(65 + index)}. ${choice}`
+                .slice(0, 80)
+            );
+          })
+        )
+      );
+    }
+  }
+
+  components.push(
+    row(
+      button(
+        sessionId(s, 'quit'),
+        'Exit Lesson',
+        ButtonStyle.Danger
+      )
+    )
+  );
+
+  return canvasView(
+    i,
+    `Duolingo — ${course.name}`,
+    {
+      title: `${course.name} Lesson`,
+      subtitle: `Level ${Math.min(s.level + 1, total)} · ${s.mode}`,
+      progress: {
+        done: s.index + Number(Boolean(s.feedback)),
+        total: s.questions.length,
+        label: `Question ${s.index + 1}/${s.questions.length}`
+      },
+      blocks
+    },
+    components
+  );
 }
 function startLesson(i, p, mode) {
   const progress = store.progress(p,p.language);
@@ -78,10 +234,96 @@ function finish(i,s) {
   });
   sessions.end(s.id);
   const id = action => `duo:${i.user.id}:${action}`;
-  return { embeds: [embed(i, passed ? 'Lesson complete' : 'Try again', `${courses[s.language].emoji} **${s.correct}/${s.questions.length} correct**\n${Math.round(100*s.correct/s.questions.length)}% accuracy\n\n${passed && s.mode === 'lesson' ? 'Next lesson unlocked.' : passed ? 'Practice complete.' : 'Reach 75% to pass. Your mistakes are saved for review.'}\n${p.streak.enabled ? `🔥 ${streak.visible(p.streak)} day streak` : ''}`)], components: [row(button(id(s.mode), passed ? 'Continue' : 'Try again', ButtonStyle.Success),button(homeId(i),'Dashboard'))] };
+  const accuracy = Math.round(
+    100 * s.correct / s.questions.length
+  );
+
+  return canvasView(
+    i,
+    passed ? 'Duolingo — Lesson Complete' : 'Duolingo — Try Again',
+    {
+      title: passed ? 'Great Job!' : 'Keep Practising!',
+      subtitle: `${courses[s.language].name} · ${s.mode}`,
+      progress: {
+        done: s.correct,
+        total: s.questions.length,
+        label: `Accuracy — ${accuracy}%`
+      },
+      blocks: [
+        {
+          value: passed ? 'Lesson completed successfully!' : 'You can try again.',
+          bold: true,
+          size: 30,
+          type: passed ? 'success' : 'error'
+        },
+        {
+          value: [
+            `Correct answers: ${s.correct}`,
+            `Incorrect answers: ${s.questions.length - s.correct}`,
+            `Total questions: ${s.questions.length}`,
+            `Accuracy: ${accuracy}%`
+          ].join('\n')
+        },
+        {
+          value: passed && s.mode === 'lesson'
+            ? 'Your next lesson has been unlocked.'
+            : passed
+              ? 'Practice completed.'
+              : `Reach ${Math.round(passAccuracy * 100)}% to pass. Your mistakes are saved for review.`,
+          type: passed ? 'success' : 'error'
+        },
+        {
+          value: p.streak.enabled
+            ? `Daily streak: ${streak.visible(p.streak)} days`
+            : 'Keep learning at your own pace.'
+        }
+      ]
+    },
+    [
+      row(
+        button(
+          id(s.mode),
+          passed ? 'Continue' : 'Try Again',
+          ButtonStyle.Success
+        ),
+        button(homeId(i), 'Dashboard')
+      )
+    ]
+  );
 }
+async function updateView(i, render) {
+  await i.deferUpdate();
+
+  try {
+    return await i.editReply(render());
+  } catch (error) {
+    console.error('[DUOLINGO UPDATE]', error);
+
+    return i.followUp({
+      content: 'Unable to display this screen. Please use /duolingo again.',
+      ephemeral: true
+    }).catch(() => {});
+  }
+}
+
 async function execute(i) {
-  return i.reply({ ...dashboard.menu(i,store.get(i.user.id)), allowedMentions: { parse: [] } });
+  await i.deferReply();
+
+  try {
+    return await i.editReply({
+      ...dashboard.menu(i, store.get(i.user.id)),
+      allowedMentions: { parse: [] }
+    });
+  } catch (error) {
+    console.error('[DUOLINGO EXECUTE]', error);
+
+    return i.editReply({
+      content: 'Unable to open Duolingo.',
+      embeds: [],
+      components: [],
+      attachments: []
+    });
+  }
 }
 async function reject(i, content) { return i.reply({ content, ephemeral: true }); }
 async function handleButton(i) {
@@ -92,13 +334,21 @@ async function handleButton(i) {
     const s = sessions.get(sid,owner);
     if (!s || String(s.revision) !== rev) return reject(i,'This question has expired.');
     const q = s.questions[s.index];
-    if (action === 'quit') { sessions.end(s.id); return i.update(dashboard.menu(i,store.get(owner))); }
+    if (action === 'quit') {
+      sessions.end(s.id);
+
+      return updateView(i, () =>
+        dashboard.menu(i, store.get(owner))
+      );
+    }
     if (action === 'next' && s.feedback) {
       s.index++;
       s.revision++;
       s.feedback = null;
       s.selected = [];
-      if (s.index >= s.questions.length) return i.update(finish(i,s));
+      if (s.index >= s.questions.length) {
+        return updateView(i, () => finish(i, s));
+      }
     } else if (!s.feedback && action === 'answer' && q.choices && q.type !== 'written' && /^\d+$/.test(value) && q.choices[Number(value)] !== undefined) {
       evaluate(i,s,q.choices[Number(value)]);
     } else if (!s.feedback && q.type === 'arrange' && action === 'token' && /^\d+$/.test(value) && q.tokens[Number(value)] !== undefined && !s.selected.includes(Number(value))) {
@@ -111,20 +361,64 @@ async function handleButton(i) {
       const input = new TextInputBuilder().setCustomId('answer').setLabel('Your answer').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(300);
       return i.showModal(new ModalBuilder().setCustomId(sessionId(s,'submit')).setTitle('Translation').addComponents(row(input)));
     } else return reject(i,'This action is no longer available.');
-    return i.update(questionView(i,s));
+    return updateView(i, () => questionView(i, s));
   }
   const p = store.get(owner);
-  if (action === 'home') return i.update(dashboard.menu(i,p));
-  if (action === 'languages' || action === 'lang0' || action === 'lang1') return i.update(dashboard.languages(i,p,action === 'lang1' ? 1 : 0));
-  if (action === 'path') return i.update(dashboard.path(i,p));
-  if (action === 'settings') return i.update(dashboard.settings(i,p));
-  if (action === 'toggle') return i.update(dashboard.settings(i,store.update(owner,p => streak.toggle(p.streak))));
-  if (['lesson','practice','mistakes'].includes(action)) {
-    const s = startLesson(i,p,action);
-    if (!s) return reject(i,'No saved mistakes to review.');
-    return i.update(questionView(i,s));
+  if (action === 'home') {
+    return updateView(i, () => dashboard.menu(i, p));
   }
-  return reject(i,'Open /duolingo again.');
+
+  if (action === 'languages' || action === 'lang0' || action === 'lang1') {
+    return updateView(i, () =>
+      dashboard.languages(i, p, action === 'lang1' ? 1 : 0)
+    );
+  }
+
+  if (/^lang_-?\d+$/.test(action)) {
+    const page = Number(action.slice(5));
+
+    return updateView(i, () =>
+      dashboard.languages(i, p, page)
+    );
+  }
+
+  if (action === 'path') {
+    return updateView(i, () => dashboard.path(i, p));
+  }
+
+  if (/^path_-?\d+$/.test(action)) {
+    const page = Number(action.slice(5));
+
+    return updateView(i, () =>
+      dashboard.path(i, p, page)
+    );
+  }
+
+  if (action === 'settings') {
+    return updateView(i, () => dashboard.settings(i, p));
+  }
+
+  if (action === 'toggle') {
+    const updated = store.update(owner, p =>
+      streak.toggle(p.streak)
+    );
+
+    return updateView(i, () =>
+      dashboard.settings(i, updated)
+    );
+  }
+
+  if (['lesson', 'practice', 'mistakes'].includes(action)) {
+    const s = startLesson(i, p, action);
+
+    if (!s) {
+      return reject(i, 'No saved mistakes to review.');
+    }
+
+    return updateView(i, () => questionView(i, s));
+  }
+
+  return reject(i, 'Open /duolingo again.');
 }
 async function handleSelectMenu(i) {
   const [prefix,owner,action] = i.customId.split(':');
@@ -133,7 +427,7 @@ async function handleSelectMenu(i) {
   const language = i.values[0];
   if (!Object.hasOwn(courses,language)) return reject(i,'Unknown language.');
   const p = store.update(owner,p => { p.language = language; store.progress(p,language); });
-  return i.update(dashboard.menu(i,p));
+  return updateView(i, () => dashboard.menu(i, p));
 }
 async function handleModal(i) {
   const [prefix,owner,action,sid,rev] = i.customId.split(':');
@@ -142,6 +436,6 @@ async function handleModal(i) {
   const s = sessions.get(sid,owner);
   if (!s || String(s.revision) !== rev || s.feedback || s.questions[s.index].type !== 'written') return reject(i,'This question has expired.');
   evaluate(i,s,i.fields.getTextInputValue('answer'));
-  return i.update(questionView(i,s));
+  return updateView(i, () => questionView(i, s));
 }
 module.exports = { execute, handleButton, handleSelectMenu, handleModal };
