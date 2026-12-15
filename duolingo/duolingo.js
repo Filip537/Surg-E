@@ -434,7 +434,7 @@ async function handleModal(i) {
   if (prefix !== 'duo' || action !== 'submit') return;
   if (owner !== i.user.id) return reject(i,'This lesson belongs to another learner.');
   const s = sessions.get(sid,owner);
-  if (!s || String(s.revision) !== rev || s.feedback || s.questions[s.index].type !== 'written') return reject(i,'This question has expired.');
+  if (!s || String(s.revision) !== rev || s.feedback || s.questions[s.index]?.type !== 'written') return reject(i,'This question has expired.');
   evaluate(i,s,i.fields.getTextInputValue('answer'));
   return updateView(i, () => questionView(i, s));
 }
