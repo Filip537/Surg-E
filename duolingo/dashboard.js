@@ -28,7 +28,7 @@ function menu(i, p) {
 
   return canvasView(
     i,
-    `Welcome <@${i.user.id}> to Duolingo!`,
+    `Welcome ${i.user.globalName || i.user.username} to Duolingo!`,
     {
       title: 'Your Learning Dashboard',
       subtitle: `Welcome back, ${i.user.globalName || i.user.username}`,
