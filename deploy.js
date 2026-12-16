@@ -22,6 +22,20 @@ const maladies = [
 ];
 
 const commands = [
+  
+  new SlashCommandBuilder()
+    .setName("gacha")
+    .setDescription("Simulate opening Growtopia gacha items")
+    .setDMPermission(false)
+    .addStringOption(option =>
+      option
+        .setName("item")
+        .setDescription("Select a Growtopia gacha item")
+        .setRequired(true)
+        .setAutocomplete(true)
+    ),
+
+
   new SlashCommandBuilder()
 
     .setName("duolingo")
@@ -252,6 +266,7 @@ new SlashCommandBuilder()
 
 ].map(command => command.toJSON());
 
+
 async function deploy() {
   try {
     const { TOKEN, CLIENT_ID, GUILD_ID } = process.env;
@@ -264,37 +279,40 @@ async function deploy() {
       version: "10"
     }).setToken(TOKEN);
 
-    console.log("Registering GrowBuddy global commands...");
+    console.log(`Registering ${commands.length} GrowBuddy commands...`);
 
-    const data = await rest.put(
+    // Register global commands
+    const globalCommands = await rest.put(
       Routes.applicationCommands(CLIENT_ID),
-      {
-        body: commands
-      }
+      { body: commands }
     );
 
     console.log(
-      `Successfully registered ${data.length} global commands.`
+      `[GLOBAL] Registered ${globalCommands.length} commands.`
     );
 
+    // Register commands directly in the main server
     if (GUILD_ID) {
-      await rest.put(
-        Routes.applicationGuildCommands(
-          CLIENT_ID,
-          GUILD_ID
-        ),
-        {
-          body: []
-        }
+      const guildCommands = await rest.put(
+        Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
+        { body: commands }
       );
 
-      console.log("Removed old server-specific commands.");
+      console.log(
+        `[GUILD] Registered ${guildCommands.length} commands.`
+      );
     }
 
-    console.log("GrowBuddy deployment completed.");
+    console.log("\nRegistered commands:");
+
+    for (const command of globalCommands) {
+      console.log(`  ✓ /${command.name}`);
+    }
+
+    console.log("\nGrowBuddy deployment completed.");
 
   } catch (error) {
-    console.error("Deployment failed:", error);
+    console.error("[DEPLOYMENT FAILED]", error);
     process.exitCode = 1;
   }
 }
